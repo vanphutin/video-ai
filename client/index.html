@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="vi">
+  <head>
+    <meta charset="UTF-8" />
+    <title>AI Video Dubbing</title>
+    <link rel="stylesheet" href="./css/style.css" />
+  </head>
+  <body>
+    <div class="container">
+      <h1>AI Video Dubbing — Google Drive</h1>
+
+      <!-- Input Google Drive Link -->
+      <div class="input-box">
+        <input
+          id="driveLink"
+          type="text"
+          placeholder="Nhập link Google Drive folder..."
+        />
+        <button onclick="scanFolder()">Quét thư mục</button>
+      </div>
+
+      <!-- HIỆN FOLDER -->
+      <h2>Thư mục</h2>
+      <div id="folderList" class="list"></div>
+
+      <!-- HIỆN VIDEO + SRT PAIR -->
+      <h2>Danh sách video</h2>
+      <div id="videoList" class="list"></div>
+
+      <!-- VIDEO PLAYER -->
+      <h2>Xem video lồng tiếng</h2>
+      <video id="player" width="800" controls></video>
+    </div>
+
+    <script src="./js/api.js"></script>
+    <script src="./js/ui.js"></script>
+    <script src="./js/main.js"></script>
+  </body>
+</html>
