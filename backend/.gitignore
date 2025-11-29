@@ -1,13 +1,13 @@
-# Node
-node_modules/
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.Python
+env/
+venv/
 .env
-dist/
-build/
-
-# Java
-target/
-*.log
-
-# OS junk
+temp/
+*.mp4
+*.wav
+*.srt
 .DS_Store
-Thumbs.db

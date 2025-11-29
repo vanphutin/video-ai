@@ -1,69 +1,185 @@
-function extractFolderId(link) {
-  try {
-    const parts = link.split("/");
-    const idx = parts.indexOf("folders");
-    return parts[idx + 1];
-  } catch {
-    return null;
+const API_URL = "http://localhost:8000";
+window.onerror = function (msg, url, line, col, err) {
+  console.error("🔥 GLOBAL ERROR:", msg, "at", line + ":" + col, err);
+};
+// Elements
+const videoUpload = document.getElementById("videoUpload");
+const srtUpload = document.getElementById("srtUpload");
+const videoInput = document.getElementById("videoInput");
+const srtInput = document.getElementById("srtInput");
+const videoFileName = document.getElementById("videoFileName");
+const srtFileName = document.getElementById("srtFileName");
+const startBtn = document.getElementById("startBtn");
+
+const uploadSection = document.getElementById("uploadSection");
+const progressSection = document.getElementById("progressSection");
+const resultSection = document.getElementById("resultSection");
+const errorSection = document.getElementById("errorSection");
+
+const progressFill = document.getElementById("progressFill");
+const progressPercent = document.getElementById("progressPercent");
+const progressMessage = document.getElementById("progressMessage");
+const progressSteps = document.getElementById("progressSteps");
+
+const resultVideo = document.getElementById("resultVideo");
+const downloadBtn = document.getElementById("downloadBtn");
+const newJobBtn = document.getElementById("newJobBtn");
+const retryBtn = document.getElementById("retryBtn");
+const errorMessage = document.getElementById("errorMessage");
+
+let videoFile = null;
+let srtFile = null;
+let currentJobId = null;
+
+// ============================================
+// FIX: Hàm kiểm tra file tồn tại
+// ============================================
+function checkFiles() {
+  if (videoFile && srtFile) {
+    startBtn.disabled = false;
+  } else {
+    startBtn.disabled = true;
   }
 }
 
-async function scanFolder() {
-  const link = document.getElementById("driveLink").value;
-  const folderId = extractFolderId(link);
-  if (!folderId) return alert("Link Google Drive không hợp lệ!");
+// ============================================
+// Upload Handlers
+// ============================================
+videoUpload.addEventListener("click", () => videoInput.click());
+srtUpload.addEventListener("click", () => srtInput.click());
 
-  const data = await apiScanFolder(folderId);
-  window.currentRootFolder = folderId;
+videoInput.addEventListener("change", (e) => {
+  videoFile = e.target.files[0];
+  if (videoFile) {
+    videoFileName.textContent = videoFile.name;
+    videoUpload.classList.add("has-file");
+    checkFiles();
+  }
+});
 
-  renderFolders(data.folders);
+srtInput.addEventListener("change", (e) => {
+  srtFile = e.target.files[0];
+  if (srtFile) {
+    srtFileName.textContent = srtFile.name;
+    srtUpload.classList.add("has-file");
+    checkFiles();
+  }
+});
 
-  // Ghép cặp video + srt
-  const pairs = pairVideoSrt(data.videos, data.subtitles);
-  renderVideos(pairs);
+// ============================================
+// Start Processing
+// ============================================
+startBtn.addEventListener("click", async () => {
+  startBtn.disabled = true;
+  startBtn.textContent = "Đang upload...";
+
+  try {
+    const formData = new FormData();
+    formData.append("video", videoFile);
+    formData.append("srt", srtFile);
+
+    const response = await fetch(`${API_URL}/api/upload`, {
+      method: "POST",
+      body: formData,
+    });
+
+    if (!response.ok) throw new Error("Upload failed");
+
+    const data = await response.json();
+    currentJobId = data.job_id;
+
+    uploadSection.style.display = "none";
+    progressSection.style.display = "block";
+
+    connectSSE(currentJobId);
+  } catch (error) {
+    showError("Lỗi upload: " + error.message);
+    startBtn.disabled = false;
+    startBtn.textContent = "Bắt đầu xử lý";
+  }
+});
+
+// ============================================
+// SSE Progress Listener
+// ============================================
+function connectSSE(jobId) {
+  const evt = new EventSource(`${API_URL}/events/${jobId}`);
+
+  evt.onmessage = (event) => {
+    const data = JSON.parse(event.data);
+    updateProgress(data);
+
+    if (data.status === "completed") {
+      evt.close();
+      showResult(jobId);
+    }
+
+    if (data.status === "error") {
+      evt.close();
+      showError(data.message);
+    }
+  };
+
+  evt.onerror = () => {
+    console.warn("SSE error – browser auto reconnect.");
+  };
 }
 
-async function loadSubFolder(folderId) {
-  const data = await apiScanFolder(folderId);
+// ============================================
+// Update Progress UI
+// ============================================
+function updateProgress(data) {
+  const { percent, message } = data;
 
-  renderFolders(data.folders);
+  progressFill.style.width = `${percent}%`;
+  progressPercent.textContent = `${percent}%`;
+  progressMessage.textContent = message;
 
-  const pairs = pairVideoSrt(data.videos, data.subtitles);
-  renderVideos(pairs);
-}
+  const stepMap = {
+    10: "parse",
+    20: "rewrite",
+    40: "tts",
+    70: "audio",
+    85: "merge",
+  };
 
-function pairVideoSrt(videos, subtitles) {
-  const map = {};
-
-  // Gom video
-  videos.forEach((v) => {
-    // Loại bỏ phần đuôi .mp4 và các ký tự đặc biệt nếu cần
-    let key = v.name.replace(/\.[^.]+$/, ""); // xóa đuôi .mp4
-    key = key.replace(/_vi$/, ""); // xóa đuôi _vi nếu có (chỉ ở cuối)
-    key = key.trim().toLowerCase();
-
-    if (!map[key]) map[key] = { title: v.name };
-    map[key].videoId = v.id;
+  Object.entries(stepMap).forEach(([threshold, stepName]) => {
+    const step = progressSteps.querySelector(`[data-step="${stepName}"]`);
+    if (percent >= threshold) {
+      step.classList.remove("active");
+      step.classList.add("completed");
+    } else if (percent >= threshold - 10) {
+      step.classList.add("active");
+    }
   });
-
-  // Gom subtitle
-  subtitles.forEach((s) => {
-    let key = s.name.replace(/\.[^.]+$/, ""); // xóa đuôi .srt
-    key = key.replace(/_vi$/, ""); // xóa đuôi _vi
-    key = key.trim().toLowerCase();
-
-    if (!map[key]) map[key] = { title: s.name };
-    map[key].srtId = s.id;
-  });
-
-  // Chỉ giữ lại những cặp có cả video + srt
-  return Object.values(map).filter((x) => x.videoId && x.srtId);
 }
 
-async function playDubbedVideo(videoId, srtId) {
-  const url = `/api/dub?videoId=${videoId}&srtId=${srtId}&t=${Date.now()}`;
-  const player = document.getElementById("player");
-  player.src = url;
-  player.load();
-  player.play().catch(() => setTimeout(() => player.play(), 4000));
+// ============================================
+// Result UI
+// ============================================
+function showResult(jobId) {
+  const url = `${API_URL}/api/download/${jobId}`;
+  resultVideo.src = url;
+
+  resultVideo.onloadeddata = () => {
+    progressSection.style.display = "none";
+    resultSection.style.display = "block";
+  };
+
+  downloadBtn.onclick = () => window.open(url, "_blank");
+  newJobBtn.onclick = () => location.reload();
+}
+
+// ============================================
+// Error UI
+// ============================================
+function showError(msg) {
+  uploadSection.style.display = "none";
+  progressSection.style.display = "none";
+  resultSection.style.display = "none";
+
+  errorSection.style.display = "block";
+  errorMessage.textContent = msg;
+
+  retryBtn.onclick = () => location.reload();
 }
