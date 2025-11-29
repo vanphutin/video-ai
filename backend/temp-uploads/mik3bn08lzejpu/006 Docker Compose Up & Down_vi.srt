@@ -1,0 +1,316 @@
+1
+00:00:02,000 --> 00:00:03,000
+-: Và câu hỏi bây
+
+2
+00:00:03,000 --> 00:00:07,000
+giờ là, làm cách nào để chúng ta bắt đầu các dịch vụ với docker-soạn?
+
+3
+00:00:07,000 --> 00:00:10,000
+Để bắt đầu các dịch vụ với docker-comp, tất nhiên
+
+4
+00:00:10,000 --> 00:00:13,000
+chúng ta cần thiết bị đầu cuối,
+
+5
+00:00:13,000 --> 00:00:15,000
+được điều hướng vào thư mục chứa
+
+6
+00:00:15,000 --> 00:00:16,000
+tập tin docker-soạn này, vì
+
+7
+00:00:16,000 --> 00:00:19,000
+vậy bạn đã được điều hướng vào dự
+
+8
+00:00:19,000 --> 00:00:22,000
+án của mình và bây giờ chỉ cần một lệnh.
+
+9
+00:00:22,000 --> 00:00:24,000
+docker-soạn lên.
+
+10
+00:00:24,000 --> 00:00:26,000
+Và điều này sẽ bắt đầu tất cả các dịch
+
+11
+00:00:26,000 --> 00:00:28,000
+vụ cần tìm trong tệp soạn thảo này.
+
+12
+00:00:28,000 --> 00:00:31,000
+Và nó sẽ không chỉ khởi động các vùng
+
+13
+00:00:31,000 --> 00:00:32,000
+chứa, nó còn kéo và
+
+14
+00:00:32,000 --> 00:00:36,000
+xây dựng tất cả các hình ảnh có thể được yêu cầu.
+
+15
+00:00:36,000 --> 00:00:37,000
+Và để hiển thị điều này, tôi
+
+16
+00:00:37,000 --> 00:00:41,000
+cũng sẽ chạy tính năng cắt tỉa hình ảnh docker, để xóa
+
+17
+00:00:41,000 --> 00:00:45,000
+tất cả hình ảnh, thực sự cắt tỉa hình ảnh docker-a, thực sự xóa tất cả
+
+18
+00:00:45,000 --> 00:00:47,000
+hình ảnh, để tôi xóa tất cả hình
+
+19
+00:00:48,000 --> 00:00:52,000
+ảnh tôi có trên hệ thống của mình, để tôi bắt đầu lại
+
+20
+00:00:52,000 --> 00:00:54,000
+từ đầu, tôi cũng sẽ chạy sơ lược vùng
+
+21
+00:00:54,000 --> 00:00:57,000
+chứa docker, để loại bỏ tất cả các vùng chứa
+
+22
+00:00:57,000 --> 00:00:59,000
+đã dừng và bây giờ hãy đảm
+
+23
+00:01:00,000 --> 00:01:04,000
+bảo rằng chúng ta cũng không có vùng chứa nào đang chạy, Điều đó
+
+24
+00:01:04,000 --> 00:01:05,000
+có vẻ ổn.
+
+25
+00:01:05,000 --> 00:01:07,000
+Vì vậy, với tất cả đã được xóa và
+
+26
+00:01:07,000 --> 00:01:11,000
+dọn dẹp, bây giờ chúng ta có thể chạy Docker-compo và
+
+27
+00:01:11,000 --> 00:01:14,000
+nhấn Enter, Và bây giờ điều này thực hiện tất cả công việc
+
+28
+00:01:14,000 --> 00:01:16,000
+thiết lập được yêu cầu.
+
+29
+00:01:16,000 --> 00:01:18,000
+Và nếu chúng ta cuộn lên một chút, sẽ có
+
+30
+00:01:18,000 --> 00:01:20,000
+khá nhiều đầu ra ở đây.
+
+31
+00:01:20,000 --> 00:01:22,000
+Nếu chúng ta cuộn lên một chút,
+
+32
+00:01:22,000 --> 00:01:25,000
+chúng ta có thể thấy rằng ở đây tôi đã
+
+33
+00:01:25,000 --> 00:01:29,000
+chạy docker-soạn lên, sau đó nó tạo ra một mặc định hoàn chỉnh
+
+34
+00:01:29,000 --> 00:01:32,000
+về docker của mạng và do đó, nó lấy tên
+
+35
+00:01:32,000 --> 00:01:35,000
+thư mục dự án của bạn, trong trường hợp
+
+36
+00:01:35,000 --> 00:01:39,000
+của tôi là docker-complete, và sau đó đính kèm dấu gạch dưới mặc
+
+37
+00:01:39,000 --> 00:01:41,000
+định ở đây, Vì
+
+38
+00:01:41,000 --> 00:01:43,000
+vậy, nó tạo ra mạng đó, Nó tạo
+
+39
+00:01:43,000 --> 00:01:46,000
+ra khối lượng dữ liệu, đặt tên nó là "Docker-complete_data".
+
+40
+00:01:46,000 --> 00:01:50,000
+Vì vậy, tất cả điều này được bắt đầu bằng tên thư mục dự án của
+
+41
+00:01:51,000 --> 00:01:54,000
+bạn, và sau đó bắt đầu nghe dịch vụ đó.
+
+42
+00:01:54,000 --> 00:01:57,000
+Vì vậy, theo mặc định, nó bắt đầu ở chế độ đính kèm.
+
+43
+00:01:57,000 --> 00:02:00,000
+Bây giờ, điều này cho phép chúng tôi tắt
+
+44
+00:02:00,000 --> 00:02:04,000
+mọi thứ bằng cách nhấn Ctrl + C, bây giờ nó đã dừng vùng chứa đó và bây giờ
+
+45
+00:02:04,000 --> 00:02:06,000
+nếu chúng ta kiểm tra tất cả các
+
+46
+00:02:06,000 --> 00:02:08,000
+vùng chứa, chúng ta thấy rằng vùng
+
+47
+00:02:09,000 --> 00:02:13,000
+chứa này đã dừng lại, nhưng nếu chúng ta không muốn bắt đầu ở
+
+48
+00:02:13,000 --> 00:02:15,000
+chế độ tách rời, chúng ta cũng có thể chạy docker-compile
+
+49
+00:02:16,000 --> 00:02:19,000
+up -d, để bắt đầu ở chế độ tách rời.
+
+50
+00:02:19,000 --> 00:02:22,000
+Và nếu chúng tôi làm điều đó, bây giờ nó sẽ bắt
+
+51
+00:02:22,000 --> 00:02:25,000
+đầu lại và sau đó giao lại quyền kiểm soát cho chúng tôi.
+
+52
+00:02:25,000 --> 00:02:27,000
+Và nếu bây giờ chúng tôi muốn
+
+53
+00:02:27,000 --> 00:02:30,000
+dừng tất cả các dịch vụ và xóa tất
+
+54
+00:02:30,000 --> 00:02:33,000
+cả các vùng chứa, v.v., chúng tôi sẽ chạy docker-compile xuống.
+
+55
+00:02:33,000 --> 00:02:36,000
+Và điều này sẽ xóa tất cả các vùng
+
+56
+00:02:36,000 --> 00:02:38,000
+chứa, mặc dù mạng mặc định
+
+57
+00:02:38,000 --> 00:02:41,000
+mà nó đã tạo và tắt mọi thứ.
+
+58
+00:02:41,000 --> 00:02:44,000
+Nó không xóa khối lượng mặc dù.
+
+59
+00:02:44,000 --> 00:02:46,000
+Nếu bạn muốn làm
+
+60
+00:02:46,000 --> 00:02:48,000
+điều đó, bạn cần thêm cờ -v ở đây,
+
+61
+00:02:48,000 --> 00:02:52,000
+sau đó nó cũng loại bỏ khối lượng dữ liệu ở đây.
+
+62
+00:02:53,000 --> 00:02:58,000
+Vì vậy, với -v, bạn cũng loại bỏ các khối lượng mà không có -v, bạn
+
+63
+00:02:58,000 --> 00:02:59,000
+không làm điều đó.
+
+64
+00:02:59,000 --> 00:03:00,000
+Điều này rất có
+
+65
+00:03:00,000 --> 00:03:04,000
+ý nghĩa, bởi vì thông thường bạn muốn duy trì dữ liệu với khối lượng, Vì
+
+66
+00:03:04,000 --> 00:03:06,000
+vậy, nếu khối lượng sẽ bị xóa, nếu
+
+67
+00:03:06,000 --> 00:03:09,000
+bạn hạ cấp dịch vụ của mình, điều đó thật tệ.
+
+68
+00:03:10,000 --> 00:03:13,000
+Vì vậy, câu chuyện dài ngắn, trình soạn nhạc docker
+
+69
+00:03:13,000 --> 00:03:16,000
+và trình soạn nhạc trình bày xuống là bạn của
+
+70
+00:03:16,000 --> 00:03:20,000
+bạn, trình soạn thảo soạn thảo để xây dựng và kéo tất cả các hình
+
+71
+00:03:20,000 --> 00:03:21,000
+ảnh, sau đó bắt đầu
+
+72
+00:03:21,000 --> 00:03:24,000
+một vùng chứa và trình soạn thảo trình cắm xuống
+
+73
+00:03:24,000 --> 00:03:27,000
+để dừng và xóa tất cả các vùng chứa, và Sớm.
+
+74
+00:03:27,000 --> 00:03:30,000
+Đây là cách bạn sử dụng tập tin yaml do docker-soạn.
+
+75
+00:03:32,000 --> 00:03:35,000
+Và sau khi hoàn thành, bây giờ chúng ta hãy chuyển sang phần phía sau.
+
+76
+00:03:35,000 --> 00:03:37,000
+Và hãy xem làm thế nào chúng
+
+77
+00:03:37,000 --> 00:03:39,000
+ta thực sự có thể chuyển nó sang docker-soạn.
+
+78
+00:03:39,000 --> 00:03:42,000
+bởi vì hiện tại, tất nhiên chỉ có cơ sở dữ liệu,
+
+79
+00:03:42,000 --> 00:03:44,000
+đang chạy, và điều đó là chưa đủ.
+

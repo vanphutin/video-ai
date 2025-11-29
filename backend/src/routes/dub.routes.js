@@ -1,7 +1,8 @@
 import express from "express";
-import { dubVideo } from "../controllers/dub.controller.js";
+import { dubLocalVideo } from "../controllers/dub.controller.js";
 
 const router = express.Router();
-router.get("/", dubVideo);
+
+router.get("/local", dubLocalVideo);
 
 export default router;

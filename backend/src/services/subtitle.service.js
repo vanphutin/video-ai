@@ -1,17 +1,26 @@
-import axios from "axios";
+import fs from "fs";
 import SrtParser from "srt-parser-2";
 
 const parser = new SrtParser();
 
-export async function loadSRT(fileId) {
-  const API_KEY = process.env.GOOGLE_API_KEY;
+export async function loadLocalSRT(filePath) {
+  const text = fs.readFileSync(filePath, "utf8");
+  return parser.fromSrt(text);
+}
 
-  const url = `https://www.googleapis.com/drive/v3/files/${fileId}?alt=media&key=${API_KEY}`;
+export function joinFragments(lines) {
+  let merged = "";
+  for (let part of lines) {
+    if (!part) continue;
+    part = part.trim();
 
-  // GET nội dung text SRT
-  const res = await axios.get(url);
-  const srtText = res.data;
+    // Nếu phần kết thúc là chữ thường → nối liền
+    if (merged && /^[a-zà-ỹ]/i.test(part[0])) {
+      merged += part.startsWith(",") ? part : " " + part;
+    } else {
+      merged += (merged ? " " : "") + part;
+    }
+  }
 
-  // Parse sang JSON
-  return parser.fromSrt(srtText);
+  return merged.trim();
 }
