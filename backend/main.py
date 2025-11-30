@@ -17,6 +17,8 @@ from services.ai_rewriter import rewrite_subtitles
 from services.tts_engine import generate_speech
 from services.audio_builder import build_smooth_audio, group_subtitles
 from services.video_merger import merge_audio_video
+from services.learning_ai import generate_learning_content  # 🔥 NEW
+
 from utils.progress import ProgressManager
 from utils.cache import TTSCache
 
@@ -69,6 +71,18 @@ async def upload_files(
         with open(srt_path, "wb") as f:
             shutil.copyfileobj(srt.file, f)
 
+        # 🔥 SAVE META.JSON cho job này
+        meta = {
+            "job_id": job_id,
+            "video_path": str(video_path),
+            "srt_path": str(srt_path),
+            "video_filename": video.filename,
+            "srt_filename": srt.filename,
+        }
+        meta_path = job_dir / "meta.json"
+        with open(meta_path, "w", encoding="utf-8") as f:
+            json.dump(meta, f, ensure_ascii=False, indent=2)
+
         # Background processing
         background_tasks.add_task(
             process_video,
@@ -84,6 +98,7 @@ async def upload_files(
         print(f"[ERROR] Upload failed: {e}")
         traceback.print_exc()
         return JSONResponse({"error": str(e)}, status_code=500)
+
 
 
 # -----------------------------
@@ -124,6 +139,48 @@ async def download_video(job_id: str):
 
 
 # -----------------------------
+# NEW: Learning API
+# -----------------------------
+@app.get("/api/learn/{job_id}")
+async def learn_from_video(job_id: str):
+    """
+    API chính cho FE:
+    - FE gọi sau khi video đã 'completed'
+    - Trả về:
+      {
+        summary: string,
+        review_points: string[],
+        highlights: string[],
+        it_terms: [{ term, definition, example }],
+        interview_questions: {
+          basic: string[],
+          intermediate: string[],
+          advanced: string[]
+        }
+      }
+    """
+    try:
+        # (Optional) kiểm tra job đã completed chưa
+        status = progress_manager.get_status(job_id)
+        if not status:
+            return JSONResponse({"error": "Job not found"}, status_code=404)
+        if status.get("status") != "completed":
+            # Tuỳ bạn, có thể cho phép học từ SRT dù chưa merge xong
+            # Ở đây mình cứng: bắt buộc completed
+            return JSONResponse({"error": "Job not completed yet"}, status_code=400)
+
+        data = await generate_learning_content(job_id)
+        return data
+
+    except FileNotFoundError as e:
+        return JSONResponse({"error": str(e)}, status_code=404)
+    except Exception as e:
+        print(f"[LEARN API ERROR] {e}")
+        traceback.print_exc()
+        return JSONResponse({"error": "Internal server error"}, status_code=500)
+
+
+# -----------------------------
 # Processing Pipeline
 # -----------------------------
 async def process_video(job_id: str, video_path: str, srt_path: str, pm: ProgressManager):
@@ -143,7 +200,8 @@ async def process_video(job_id: str, video_path: str, srt_path: str, pm: Progres
         await pm.update(job_id, 20, "Đang chuẩn hóa phụ đề bằng AI...")
         try:
             rewritten = await rewrite_subtitles(subtitles, pm, job_id)
-        except:
+        except Exception as e:
+            print("[AI REWRITE ERROR] ", e)
             rewritten = subtitles
 
         # Step 3: TTS

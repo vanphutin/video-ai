@@ -34,7 +34,10 @@ async def generate_speech(text: str, cache) -> AudioSegment:
     )
     
     if result.reason != speechsdk.ResultReason.SynthesizingAudioCompleted:
-        raise Exception(f"TTS failed: {result.reason}")
+        detail = result.cancellation_details
+        error = getattr(detail, "error_details", "No error details")
+        raise Exception(f"TTS failed: {detail.reason} - {error}")
+
     
     # Convert to AudioSegment
     audio = AudioSegment.from_wav(io.BytesIO(result.audio_data))

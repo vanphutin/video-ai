@@ -3,100 +3,140 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Video Dubbing - AI Voice Over</title>
-    <link rel="stylesheet" href="css/style.css" />
+    <title>VidLearn AI • Lồng tiếng & Học từ Video bằng AI</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap"
+      rel="stylesheet"
+    />
+    <link
+      rel="stylesheet"
+      href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css"
+    />
+    <link rel="stylesheet" href="css/style.css?v=2.0" />
   </head>
+
   <body>
     <div class="container">
-      <header>
-        <h1>🎬 Video Dubbing</h1>
-        <p>Upload video + phụ đề SRT để tạo giọng đọc AI</p>
+      <header class="header">
+        <div class="logo">
+          <i class="fas fa-graduation-cap"></i>
+          <h1>VidLearn AI</h1>
+        </div>
+        <p class="tagline">
+          Biến mọi video thành bài học tiếng Việt chuẩn giọng AI • Ôn tập •
+          Phỏng vấn IT
+        </p>
       </header>
 
-      <!-- Upload Form -->
-      <div id="uploadSection" class="card">
-        <h2>📤 Upload Files</h2>
-
-        <div class="upload-area" id="videoUpload">
-          <div class="upload-icon">🎥</div>
-          <p>Kéo thả video hoặc click để chọn</p>
-          <input type="file" id="videoInput" accept="video/*" hidden />
-          <span class="file-name" id="videoFileName"></span>
+      <!-- Upload Card -->
+      <div id="uploadSection" class="card upload-card">
+        <div class="card-header">
+          <h2><i class="fas fa-cloud-upload-alt"></i> Tạo bài học từ video</h2>
+          <span class="badge">Miễn phí • Không giới hạn</span>
         </div>
 
-        <div class="upload-area" id="srtUpload">
-          <div class="upload-icon">📝</div>
-          <p>Kéo thả file SRT hoặc click để chọn</p>
-          <input type="file" id="srtInput" accept=".srt" hidden />
-          <span class="file-name" id="srtFileName"></span>
+        <div class="upload-grid">
+          <div class="upload-box" id="videoUpload">
+            <i class="fas fa-video upload-icon"></i>
+            <p>Video (MP4, MOV, ...)</p>
+            <span class="file-name" id="videoFileName"></span>
+            <input type="file" id="videoInput" accept="video/*" hidden />
+          </div>
+
+          <div class="upload-box" id="srtUpload">
+            <i class="fas fa-file-lines upload-icon"></i>
+            <p>Phụ đề (.SRT)</p>
+            <span class="file-name" id="srtFileName"></span>
+            <input type="file" id="srtInput" accept=".srt" hidden />
+          </div>
         </div>
 
         <button id="startBtn" class="btn-primary" disabled>
-          Bắt đầu xử lý
+          <i class="fas fa-sparkles"></i>
+          Bắt đầu tạo bài học AI
         </button>
       </div>
 
-      <!-- Progress Section -->
+      <!-- Progress -->
       <div id="progressSection" class="card" style="display: none">
-        <h2>⚙️ Đang xử lý...</h2>
-
-        <div class="progress-bar">
-          <div class="progress-fill" id="progressFill"></div>
+        <h2><i class="fas fa-magic-wand-sparkles"></i> AI đang làm việc...</h2>
+        <div class="progress-container">
+          <div class="progress-bar">
+            <div class="progress-fill" id="progressFill"></div>
+          </div>
+          <div class="progress-text">
+            <span id="progressPercent">0%</span>
+            <span id="progressMessage">Khởi tạo dự án...</span>
+          </div>
         </div>
 
-        <div class="progress-info">
-          <span id="progressPercent">0%</span>
-          <span id="progressMessage">Đang khởi tạo...</span>
-        </div>
-
-        <div id="progressSteps" class="steps">
+        <div class="steps-grid" id="progressSteps">
           <div class="step" data-step="parse">
-            <span class="step-icon">📄</span>
-            <span class="step-label">Phân tích SRT</span>
+            <i class="fas fa-file-lines"></i><span>Phân tích phụ đề</span>
           </div>
           <div class="step" data-step="rewrite">
-            <span class="step-icon">🤖</span>
-            <span class="step-label">AI Rewrite</span>
+            <i class="fas fa-robot"></i><span>Viết lại tự nhiên</span>
           </div>
           <div class="step" data-step="tts">
-            <span class="step-icon">🎙️</span>
-            <span class="step-label">TTS</span>
+            <i class="fas fa-microphone"></i><span>Tạo giọng nói AI</span>
           </div>
           <div class="step" data-step="audio">
-            <span class="step-icon">🎵</span>
-            <span class="step-label">Xử lý Audio</span>
+            <i class="fas fa-wave-square"></i><span>Xử lý âm thanh</span>
           </div>
           <div class="step" data-step="merge">
-            <span class="step-icon">🎬</span>
-            <span class="step-label">Ghép Video</span>
+            <i class="fas fa-film"></i><span>Ghép video hoàn chỉnh</span>
           </div>
         </div>
       </div>
 
-      <!-- Result Section -->
-      <div id="resultSection" class="card" style="display: none">
-        <h2>✅ Hoàn thành!</h2>
+      <!-- Result: 2 cột đẹp hơn, ưu tiên học tập -->
+      <div id="resultSection" class="result-grid" style="display: none">
+        <!-- Video + Download -->
+        <div class="video-panel card">
+          <h3><i class="fas fa-play-circle"></i> Video đã lồng tiếng Việt</h3>
+          <video
+            id="resultVideo"
+            controls
+            poster="https://via.placeholder.com/800x450/6366f1/ffffff?text=VidLearn+AI"
+          ></video>
+          <div class="video-actions">
+            <button id="downloadBtn" class="btn-primary">
+              <i class="fas fa-download"></i> Tải video
+            </button>
+            <button id="newJobBtn" class="btn-outline">
+              <i class="fas fa-plus"></i> Tạo mới
+            </button>
+          </div>
+        </div>
 
-        <video id="resultVideo" controls></video>
+        <!-- Learning Panel – Bây giờ là ngôi sao chính -->
+        <div class="learning-panel card">
+          <div class="learning-header">
+            <h3><i class="fas fa-brain"></i> Bài học AI từ video này</h3>
+            <p>
+              AI đã tóm tắt, trích xuất kiến thức và tạo câu hỏi ôn tập cho bạn
+            </p>
+            <button id="learnBtn" class="btn-primary full-width">
+              <i class="fas fa-sparkles"></i>
+              Tạo ghi chú học tập ngay
+            </button>
+          </div>
 
-        <div class="result-actions">
-          <button id="downloadBtn" class="btn-primary">
-            ⬇️ Tải xuống video
-          </button>
-          <button id="newJobBtn" class="btn-secondary">
-            🔄 Xử lý video mới
-          </button>
+          <div id="learningContent" class="learning-content"></div>
         </div>
       </div>
 
-      <!-- Error Section -->
-      <div id="errorSection" class="card error" style="display: none">
-        <h2>❌ Có lỗi xảy ra</h2>
-        <p id="errorMessage"></p>
-        <button id="retryBtn" class="btn-secondary">🔄 Thử lại</button>
+      <!-- Error -->
+      <div id="errorSection" class="card error-card" style="display: none">
+        <i class="fas fa-exclamation-triangle error-icon"></i>
+        <h2>Ôi không! Có lỗi xảy ra</h2>
+        <p id="errorMessage">Đang tải lại trang để thử lại...</p>
+        <button id="retryBtn" class="btn-primary">Thử lại ngay</button>
       </div>
     </div>
 
-    <script src="js/main.js"></script>
+    <script src="js/main.js" defer></script>
   </body>
 </html>
