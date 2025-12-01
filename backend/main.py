@@ -1,3 +1,5 @@
+# main.py - OPTIMIZED VERSION
+
 from fastapi import FastAPI, UploadFile, File, BackgroundTasks
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.middleware.cors import CORSMiddleware
@@ -11,18 +13,19 @@ import json
 
 load_dotenv()
 
-from services.audio_builder import group_subtitles
+from services.audio_builder import group_subtitles, build_smooth_audio
 from services.srt_parser import parse_srt
-from services.ai_rewriter import rewrite_subtitles
-from services.tts_engine import generate_speech
-from services.audio_builder import build_smooth_audio, group_subtitles
+
+# 🔥 IMPORT OPTIMIZED VERSIONS
+from services.ai_rewriter_optimized import rewrite_subtitles_optimized
+from services.tts_engine_optimized import generate_speech_batch, PersistentTTSCache
+
 from services.video_merger import merge_audio_video
-from services.learning_ai import generate_learning_content  # 🔥 NEW
+from services.learning_ai import generate_learning_content
 
 from utils.progress import ProgressManager
-from utils.cache import TTSCache
 
-app = FastAPI(title="Video Dubbing API")
+app = FastAPI(title="Video Dubbing API - Optimized")
 
 # CORS
 app.add_middleware(
@@ -33,9 +36,9 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Global
+# 🔥 Global - Sử dụng Persistent Cache
 progress_manager = ProgressManager()
-tts_cache = TTSCache()
+tts_cache = PersistentTTSCache()  # File-based cache thay vì in-memory
 
 # Temp folder
 TEMP_DIR = Path("temp")
@@ -44,7 +47,7 @@ TEMP_DIR.mkdir(exist_ok=True)
 
 @app.get("/")
 async def root():
-    return {"message": "Video Dubbing API - Ready"}
+    return {"message": "Video Dubbing API - Optimized Edition 🚀"}
 
 
 # -----------------------------
@@ -71,7 +74,7 @@ async def upload_files(
         with open(srt_path, "wb") as f:
             shutil.copyfileobj(srt.file, f)
 
-        # 🔥 SAVE META.JSON cho job này
+        # Save meta.json
         meta = {
             "job_id": job_id,
             "video_path": str(video_path),
@@ -85,7 +88,7 @@ async def upload_files(
 
         # Background processing
         background_tasks.add_task(
-            process_video,
+            process_video_optimized,  # 🔥 Sử dụng optimized version
             job_id,
             str(video_path),
             str(srt_path),
@@ -98,7 +101,6 @@ async def upload_files(
         print(f"[ERROR] Upload failed: {e}")
         traceback.print_exc()
         return JSONResponse({"error": str(e)}, status_code=500)
-
 
 
 # -----------------------------
@@ -139,34 +141,15 @@ async def download_video(job_id: str):
 
 
 # -----------------------------
-# NEW: Learning API
+# Learning API (unchanged)
 # -----------------------------
 @app.get("/api/learn/{job_id}")
 async def learn_from_video(job_id: str):
-    """
-    API chính cho FE:
-    - FE gọi sau khi video đã 'completed'
-    - Trả về:
-      {
-        summary: string,
-        review_points: string[],
-        highlights: string[],
-        it_terms: [{ term, definition, example }],
-        interview_questions: {
-          basic: string[],
-          intermediate: string[],
-          advanced: string[]
-        }
-      }
-    """
     try:
-        # (Optional) kiểm tra job đã completed chưa
         status = progress_manager.get_status(job_id)
         if not status:
             return JSONResponse({"error": "Job not found"}, status_code=404)
         if status.get("status") != "completed":
-            # Tuỳ bạn, có thể cho phép học từ SRT dù chưa merge xong
-            # Ở đây mình cứng: bắt buộc completed
             return JSONResponse({"error": "Job not completed yet"}, status_code=400)
 
         data = await generate_learning_content(job_id)
@@ -181,9 +164,15 @@ async def learn_from_video(job_id: str):
 
 
 # -----------------------------
-# Processing Pipeline
+# 🔥 OPTIMIZED Processing Pipeline
 # -----------------------------
-async def process_video(job_id: str, video_path: str, srt_path: str, pm: ProgressManager):
+async def process_video_optimized(job_id: str, video_path: str, srt_path: str, pm: ProgressManager):
+    """
+    Optimized pipeline:
+    - AI Rewriter: 10+ calls → 1-2 calls
+    - TTS: 100 sequential → 5 concurrent + cache
+    - Learning AI: Cached per job
+    """
     try:
         # Step 1: Parse SRT
         await pm.update(job_id, 10, "Đang phân tích phụ đề...")
@@ -196,28 +185,39 @@ async def process_video(job_id: str, video_path: str, srt_path: str, pm: Progres
         for i, sub in enumerate(subtitles, start=1):
             sub["index"] = i
 
-        # Step 2: Rewrite
-        await pm.update(job_id, 20, "Đang chuẩn hóa phụ đề bằng AI...")
+        # Step 2: 🔥 Rewrite với OPTIMIZED VERSION
+        await pm.update(job_id, 20, "Đang chuẩn hóa phụ đề bằng AI (optimized)...")
         try:
-            rewritten = await rewrite_subtitles(subtitles, pm, job_id)
+            rewritten = await rewrite_subtitles_optimized(subtitles, pm, job_id)
+            print(f"[PIPELINE] ✅ AI Rewriter completed with {len(rewritten)} subtitles")
         except Exception as e:
             print("[AI REWRITE ERROR] ", e)
             rewritten = subtitles
 
-        # Step 3: TTS
-        await pm.update(job_id, 40, "Đang tạo giọng đọc...")
+        # Step 3: 🔥 TTS BATCH PROCESSING
+        await pm.update(job_id, 40, "Đang tạo giọng đọc (batch processing)...")
+        
+        texts = [sub['text'] for sub in rewritten]
+        total = len(texts)
+        
+        print(f"[PIPELINE] Starting batch TTS for {total} texts...")
+        
+        # Generate all audio in batch (với concurrent processing)
+        audio_list = await generate_speech_batch(texts, tts_cache, max_concurrent=5)
+        
+        # Build segments
         audio_segments = []
-        total = len(rewritten)
-
-        for i, sub in enumerate(rewritten):
-            audio = await generate_speech(sub['text'], tts_cache)
+        for i, (sub, audio) in enumerate(zip(rewritten, audio_list)):
             audio_segments.append({
                 "audio": audio,
                 "start_ms": sub["start_ms"],
                 "end_ms": sub["end_ms"]
             })
+            
+            # Update progress
             progress = 40 + int((i + 1) / total * 30)
-            await pm.update(job_id, progress, f"TTS: {i+1}/{total}")
+            if (i + 1) % 5 == 0 or (i + 1) == total:  # Update every 5 items
+                await pm.update(job_id, progress, f"TTS: {i+1}/{total}")
 
         # Step 4: Build final audio
         await pm.update(job_id, 70, "Đang xử lý âm thanh...")
@@ -231,9 +231,45 @@ async def process_video(job_id: str, video_path: str, srt_path: str, pm: Progres
 
         # Done
         await pm.update(job_id, 100, "Hoàn thành!", status="completed")
+        
+        print(f"\n{'='*80}")
+        print(f"[PIPELINE] 🎉 Job {job_id} completed successfully!")
+        print(f"[PIPELINE] Output: {output_path}")
+        print(f"{'='*80}\n")
 
     except Exception as e:
+        print(f"[PIPELINE ERROR] {e}")
+        traceback.print_exc()
         await pm.update(job_id, 0, f"Lỗi: {str(e)}", status="error")
+
+
+# -----------------------------
+# 🔥 NEW: Clear cache endpoint
+# -----------------------------
+@app.post("/api/admin/clear-cache")
+async def clear_cache():
+    """Clear TTS cache to free disk space"""
+    try:
+        tts_cache.clear()
+        return {"message": "TTS cache cleared successfully"}
+    except Exception as e:
+        return JSONResponse({"error": str(e)}, status_code=500)
+
+
+@app.get("/api/admin/cache-stats")
+async def cache_stats():
+    """Get cache statistics"""
+    cache_dir = Path("temp/tts_cache")
+    if not cache_dir.exists():
+        return {"cached_files": 0, "disk_usage_mb": 0}
+    
+    files = list(cache_dir.glob("*.wav"))
+    total_size = sum(f.stat().st_size for f in files)
+    
+    return {
+        "cached_files": len(files),
+        "disk_usage_mb": round(total_size / 1024 / 1024, 2)
+    }
 
 
 if __name__ == "__main__":
