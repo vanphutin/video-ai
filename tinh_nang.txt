@@ -1,4 +1,0 @@
-thêm tính năng học với ghi chú từ video,.
-lấy nội dung từ video. chuyển sang nội dung cần nhớ (tóm tắt bài giảng và nội dung cần ôn), câu hỏi phỏng vấn mỗi bài (lấy nội dung(nguồn) từ file _en / _vi gốc)
-
-sửa lại giọng , nếu en thì dùng giọng khác

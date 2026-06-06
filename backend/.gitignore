@@ -11,3 +11,16 @@ temp/
 *.wav
 *.srt
 .DS_Store
+credentials.json
+token.json
+data/database.db
+data/ai_usage.json
+data/custom_keys.json
+logs/
+ffcache*
+ssml_output.txt
+test_output.txt
+test_audio.wav
+test_subs.srt
+.pytest_cache/
+.hypothesis/
