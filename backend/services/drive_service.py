@@ -11,8 +11,11 @@ from googleapiclient.discovery import build
 from googleapiclient.http import MediaIoBaseDownload
 
 SCOPES = ['https://www.googleapis.com/auth/drive.readonly']
-CREDENTIALS_FILE = 'credentials.json'
-TOKEN_FILE = 'token.json'
+
+# Always resolve paths relative to this file (backend/services/drive_service.py)
+_BACKEND_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+CREDENTIALS_FILE = os.path.join(_BACKEND_DIR, 'credentials.json')
+TOKEN_FILE = os.path.join(_BACKEND_DIR, 'token.json')
 
 def extract_file_id(url_or_id: str) -> str:
     if not url_or_id:

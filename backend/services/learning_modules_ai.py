@@ -93,16 +93,32 @@ _COMMON_COMMANDS = {
 }
 
 
-def _pre_check_syntax(question: str, expected_answer: str, user_input: str) -> Optional[Dict[str, Any]]:
+def _normalize_cmd(cmd: str) -> str:
+    if not cmd:
+        return ""
+    cleaned = cmd.strip().lower()
+    cleaned = re.sub(r"^[`'\"#\s]+", "", cleaned)
+    cleaned = re.sub(r"[`'\"#\s]+$", "", cleaned)
+    cleaned = re.sub(r"\s+", " ", cleaned)
+    cleaned = cleaned.rstrip(";")
+    return cleaned.strip()
+
+
+def _pre_check_syntax(
+    question: str, 
+    expected_answer: str, 
+    user_input: str,
+    alternative_approaches: Optional[List[str]] = None
+) -> Optional[Dict[str, Any]]:
     """
     Rule-based pre-check before calling LLM.
-    Returns a result dict if we can determine the answer is clearly wrong (fast fail).
-    Returns None if the answer needs LLM evaluation (uncertain or likely correct).
+    Returns a result dict if we can determine the answer is correct (fast pass) or clearly wrong (fast fail).
+    Returns None if the answer needs LLM evaluation.
     """
     stripped = user_input.strip()
 
     # 1. Empty or too short input
-    if not stripped or len(stripped) < 3:
+    if not stripped or len(stripped) < 2:
         return {
             "score": 0,
             "passed": False,
@@ -116,6 +132,26 @@ def _pre_check_syntax(question: str, expected_answer: str, user_input: str) -> O
             "score": 0,
             "passed": False,
             "feedback": "Câu trả lời không chứa ký tự hợp lệ. Hãy nhập lệnh hoặc code thực tế.",
+            "pre_checked": True,
+        }
+
+    # Fast-pass: Exact or highly normalized match
+    norm_user = _normalize_cmd(stripped)
+    norm_expected = _normalize_cmd(expected_answer)
+    
+    is_match = (norm_user == norm_expected)
+    if not is_match and alternative_approaches:
+        for alt in alternative_approaches:
+            if norm_user == _normalize_cmd(alt):
+                is_match = True
+                break
+                
+    if is_match:
+        return {
+            "score": 100,
+            "passed": True,
+            "feedback": "Chính xác! Câu trả lời của bạn hoàn toàn khớp với đáp án của giảng viên. Tuyệt vời!",
+            "mentor_tip": "💡 Mẹo: Bạn đã thực hiện đúng cú pháp chuẩn.",
             "pre_checked": True,
         }
 
@@ -381,9 +417,10 @@ async def evaluate_lab_response(
     """Evaluates response for a lab step with mentor personality and multi-solution support"""
 
     # Pre-check for clearly invalid input
-    pre_result = _pre_check_syntax(instruction, expected_answer, user_input)
+    pre_result = _pre_check_syntax(instruction, expected_answer, user_input, alternative_approaches)
     if pre_result is not None:
-        pre_result["mentor_tip"] = "💡 Hãy đọc kỹ đề bài và xác định công cụ/lệnh nào cần sử dụng trước khi viết câu trả lời."
+        if "mentor_tip" not in pre_result:
+            pre_result["mentor_tip"] = "💡 Hãy đọc kỹ đề bài và xác định công cụ/lệnh nào cần sử dụng trước khi viết câu trả lời."
         return pre_result
 
     alternatives_text = ""

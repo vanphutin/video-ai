@@ -179,6 +179,13 @@ class ApiService {
       method: "DELETE"
     });
   }
+
+  async changeVoice(jobId, ttsEngine, ttsVoice = null) {
+    return this.request(`/api/jobs/${jobId}/change-voice`, {
+      method: "POST",
+      body: JSON.stringify({ tts_engine: ttsEngine, tts_voice: ttsVoice }),
+    });
+  }
 }
 
 export default new ApiService();

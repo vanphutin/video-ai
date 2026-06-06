@@ -2,136 +2,177 @@ import os
 from typing import List, Dict
 import asyncio
 import re
+import json
+from pathlib import Path
 from utils.llm_client import get_llm_client_and_model
 
+# Path to terms json
+IT_TERMS_PATH = Path(__file__).parent.parent / "config" / "it_terms.json"
 
-# Dictionary of common IT terms (Vietnamese -> English)
-IT_TERMS_MAPPING = {
-    # Docker & Container
-    "docker soạn": "docker compose",
-    "docker-soạn": "docker-compose",
-    "thùng chứa": "container",
-    "hình ảnh": "image",
-    "sổ đăng ký": "registry",
-    
-    # Terminal & Command
-    "thiết bị đầu cuối": "terminal",
-    "dòng lệnh": "command line",
-    "giao diện dòng lệnh": "CLI",
-    "vỏ": "shell",
-    "lệnh": "command",
-    
-    # Files & Folders
-    "tập tin": "file",
-    "thư mục": "folder",
-    "đường dẫn": "path",
-    "thư mục": "directory",
-    
-    # Services & API
-    "dịch vụ": "service",
-    "giao diện lập trình ứng dụng": "API",
-    "yêu cầu": "request",
-    "phản hồi": "response",
-    "điểm cuối": "endpoint",
-    
-    # Server & Architecture
-    "máy chủ": "server",
-    "máy khách": "client",
-    "phụ trợ": "backend",
-    "giao diện người dùng": "frontend",
-    "cơ sở dữ liệu": "database",
-    
-    # Development
-    "gói": "package",
-    "mô-đun": "module",
-    "thư viện": "library",
-    "phụ thuộc": "dependency",
-    "kho lưu trữ": "repository",
-    "mã nguồn": "source code",
-    
-    # DevOps & Cloud
-    "triển khai": "deployment",
-    "môi trường": "environment",
-    "đám mây": "cloud",
-    "tài nguyên": "resource",
-    "bộ chứa": "container",
-    
-    # Version Control
-    "kho": "repository",
-    "nhánh": "branch",
-    "cam kết": "commit",
-    "kéo": "pull",
-    "đẩy": "push",
-    "hợp nhất": "merge",
-    
-    # Programming
-    "biến": "variable",
-    "hàm": "function",
-    "lớp": "class",
-    "đối tượng": "object",
-    "mảng": "array",
-    "chuỗi": "string",
-    
-    # Network
-    "mạng": "network",
-    "cổng": "port",
-    "giao thức": "protocol",
-    "địa chỉ IP": "IP address",
-    "tên miền": "domain",
-    
-    # Testing
-    "thử nghiệm": "test",
-    "gỡ lỗi": "debug",
-    "lỗi": "bug",
-    "sửa lỗi": "bugfix",
-}
+import tempfile
 
-# Common IT terms to preserve (English)
-IT_TERMS_TO_PRESERVE = [
-    "docker", "container", "image", "registry", "compose",
-    "terminal", "CLI", "shell", "command", "bash",
-    "file", "folder", "path", "directory",
-    "service", "API", "endpoint", "request", "response",
-    "server", "client", "backend", "frontend", "database",
-    "package", "module", "library", "repository", "dependency",
-    "deployment", "environment", "cloud", "resource",
-    "branch", "commit", "pull", "push", "merge",
-    "variable", "function", "class", "object", "array", "string",
-    "network", "port", "protocol", "IP", "domain",
-    "test", "debug", "bug", "bugfix",
-    "kubernetes", "k8s", "nginx", "redis", "mongodb",
-    "react", "vue", "angular", "node", "npm", "yarn",
-    "git", "github", "gitlab", "bitbucket",
-    "AWS", "Azure", "GCP", "S3", "EC2", "Lambda",
-    "HTML", "CSS", "JavaScript", "TypeScript", "Python", "Java",
-    "JSON", "XML", "YAML", "SQL", "NoSQL",
-    "REST", "GraphQL", "gRPC", "WebSocket",
-    "CI/CD", "DevOps", "Agile", "Scrum",
-]
+def load_it_terms_json() -> dict:
+    if IT_TERMS_PATH.exists():
+        try:
+            with open(IT_TERMS_PATH, "r", encoding="utf-8") as f:
+                return json.load(f)
+        except Exception as e:
+            print(f"[AI REWRITER] Failed to read {IT_TERMS_PATH}: {e}")
+    return {"topics": {}}
 
+def save_it_terms_json_atomic(data: dict):
+    IT_TERMS_PATH.parent.mkdir(parents=True, exist_ok=True)
+    temp_fd, temp_path = tempfile.mkstemp(dir=str(IT_TERMS_PATH.parent), prefix="it_terms_", suffix=".tmp")
+    try:
+        with os.fdopen(temp_fd, 'w', encoding='utf-8') as f:
+            json.dump(data, f, ensure_ascii=False, indent=2)
+        os.replace(temp_path, str(IT_TERMS_PATH))
+    except Exception as e:
+        if os.path.exists(temp_path):
+            try:
+                os.remove(temp_path)
+            except Exception:
+                pass
+        print(f"[AI REWRITER] Atomic save failed: {e}")
+        raise e
 
-def detect_language(text: str) -> str:
-    """Detect if text is primarily Vietnamese or English"""
-    vietnamese_chars = "àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ"
+def load_it_terms_for_topic(topic: str) -> tuple[dict, list]:
+    """Loads general terms and merges them with topic-specific terms."""
+    data = load_it_terms_json()
+    topics = data.get("topics", {})
     
-    viet_count = sum(1 for c in text.lower() if c in vietnamese_chars)
-    total_alpha = sum(1 for c in text if c.isalpha())
+    # Get general terms
+    general = topics.get("general", {})
+    general_mapping = general.get("mapping", {})
+    general_preserve = general.get("preserve", [])
     
-    if total_alpha == 0:
-        return "unknown"
+    # Get topic terms
+    topic_data = topics.get(topic, {})
+    topic_mapping = topic_data.get("mapping", {})
+    topic_preserve = topic_data.get("preserve", [])
     
-    viet_ratio = viet_count / total_alpha
+    # Merge mapping and preserve, normalizing keys to lowercase
+    merged_mapping = {}
+    for k, v in general_mapping.items():
+        merged_mapping[k.lower().strip()] = v.strip()
+    for k, v in topic_mapping.items():
+        merged_mapping[k.lower().strip()] = v.strip()
+        
+    merged_preserve = list(set([p.lower().strip() for p in general_preserve + topic_preserve]))
     
-    # If more than 10% Vietnamese characters, consider it Vietnamese
-    return "vi" if viet_ratio > 0.1 else "en"
+    return merged_mapping, merged_preserve
 
+def detect_topic(video_name: str, subtitles_text: str) -> str:
+    """Detect the IT topic from video name or subtitles content."""
+    combined = (video_name + " " + subtitles_text).lower()
+    
+    # Topic keyword rules
+    rules = {
+        "docker": ["docker", "compose", "container", "dockerfile"],
+        "k8s": ["kubernetes", "k8s", "kubectl", "helm", "minikube", "pod"],
+        "terraform": ["terraform", "tffile", "tfstate", "hcl"],
+        "git": ["git ", "github", "gitlab", "commit", "branch"],
+        "python": ["python", "pip ", "django", "flask", "fastapi"],
+        "javascript": ["javascript", "typescript", "react", "vue ", "nodejs", "npm "]
+    }
+    
+    for topic, keywords in rules.items():
+        if any(kw in combined for kw in keywords):
+            return topic
+            
+    return "general"
 
-def auto_replace_it_terms(text: str) -> str:
+async def extract_and_save_new_topic(topic: str, sample_text: str):
+    """Call AI to extract specialized IT terminology for a new topic and write atomically."""
+    if topic == "general":
+        return
+        
+    try:
+        client, model, provider = get_llm_client_and_model()
+    except Exception as e:
+        print(f"[AI REWRITER] Failed to get LLM client for term extraction: {e}")
+        return
+
+    print(f"[AI REWRITER] New topic '{topic}' detected. Extracting terminology via {provider.upper()}...")
+    
+    prompt = f"""Bạn là một chuyên gia IT. Hãy phân tích đoạn văn bản phụ đề IT dưới đây và trích xuất các thuật ngữ IT chuyên ngành.
+Yêu cầu:
+1. Trích xuất các cụm từ tiếng Việt chuyên ngành IT thường bị dịch sai/thô và chỉ ra từ tiếng Anh chuẩn tương ứng để thay thế (để đưa vào "mapping"). Ví dụ: "thùng chứa" -> "container".
+2. Trích xuất các danh từ chuyên ngành IT tiếng Anh cần giữ nguyên (để đưa vào "preserve"). Ví dụ: "docker", "compose".
+3. Loại bỏ trùng lặp. Đưa tất cả về chữ thường (lowercase).
+
+VĂN BẢN:
+{sample_text}
+
+HÃY TRẢ VỀ DẠNG JSON ĐÚNG ĐỊNH DẠNG SAU:
+{{
+  "mapping": {{
+    "từ tiếng việt": "từ tiếng anh chuẩn"
+  }},
+  "preserve": [
+    "từ tiếng anh"
+  ]
+}}
+CHỈ TRẢ VỀ JSON, KHÔNG THÊM BẤT KỲ GIẢI THÍCH NÀO KHÁC.
+"""
+    try:
+        resp = await asyncio.to_thread(
+            client.chat.completions.create,
+            model=model,
+            messages=[{"role": "user", "content": prompt}],
+            temperature=0.1,
+            max_tokens=2000
+        )
+        content = resp.choices[0].message.content.strip()
+        
+        # Clean JSON markdown if present
+        if content.startswith("```json"):
+            content = content[7:]
+        if content.endswith("```"):
+            content = content[:-3]
+        content = content.strip()
+        
+        extracted = json.loads(content)
+        mapping = extracted.get("mapping", {})
+        preserve = extracted.get("preserve", [])
+        
+        # Normalize to lowercase and strip whitespaces
+        normalized_mapping = {}
+        for k, v in mapping.items():
+            normalized_mapping[k.lower().strip()] = v.lower().strip()
+            
+        normalized_preserve = list(set([p.lower().strip() for p in preserve]))
+        
+        # Atomically update it_terms.json
+        data = load_it_terms_json()
+        if "topics" not in data:
+            data["topics"] = {}
+            
+        data["topics"][topic] = {
+            "mapping": normalized_mapping,
+            "preserve": normalized_preserve
+        }
+        
+        save_it_terms_json_atomic(data)
+        print(f"[AI REWRITER] SUCCESS: Saved {len(normalized_mapping)} mappings and {len(normalized_preserve)} preserve terms for topic '{topic}'.")
+    except Exception as e:
+        print(f"[AI REWRITER] Failed to extract terms for new topic '{topic}': {e}")
+
+def auto_replace_it_terms(text: str, mapping: dict = None) -> str:
     """Automatically replace Vietnamese IT terms with English"""
     result = text
     
+    target_mapping = mapping
+    if target_mapping is None:
+        # Load general mappings as fallback
+        data = load_it_terms_json()
+        target_mapping = data.get("topics", {}).get("general", {}).get("mapping", {})
+        
+    if not target_mapping:
+        return result
+        
     # Sort by length (longest first) to avoid partial replacements
-    sorted_terms = sorted(IT_TERMS_MAPPING.items(), key=lambda x: len(x[0]), reverse=True)
+    sorted_terms = sorted(target_mapping.items(), key=lambda x: len(x[0]), reverse=True)
     
     for viet_term, eng_term in sorted_terms:
         # Case-insensitive replacement
@@ -141,26 +182,151 @@ def auto_replace_it_terms(text: str) -> str:
     return result
 
 
+def get_all_preserve_terms() -> list:
+    """Helper to return all preserve terms across all topics (for learning AI, etc.)"""
+    data = load_it_terms_json()
+    topics = data.get("topics", {})
+    all_preserve = []
+    for topic_data in topics.values():
+        all_preserve.extend(topic_data.get("preserve", []))
+    return list(set([p.lower().strip() for p in all_preserve]))
+
+
+def get_cached_translations(texts: List[str], lang_pair: str) -> Dict[str, str]:
+    """Retrieve cached translations for a list of texts from the database"""
+    import hashlib
+    from core.database import get_db_connection
+    
+    if not texts:
+        return {}
+        
+    # Build hash map to map hashes back to original texts
+    hash_to_text = {}
+    for text in texts:
+        h = hashlib.md5(text.strip().lower().encode("utf-8")).hexdigest()
+        hash_to_text[h] = text
+        
+    hashes = list(hash_to_text.keys())
+    
+    cached = {}
+    try:
+        with get_db_connection() as conn:
+            cursor = conn.cursor()
+            # SQLite supports up to 999 parameters. We batch queries by 500 items.
+            hash_batches = [hashes[i:i + 500] for i in range(0, len(hashes), 500)]
+            for hash_batch in hash_batches:
+                placeholders = ",".join(["?"] * len(hash_batch))
+                cursor.execute(f"""
+                    SELECT src_hash, translated_text FROM translation_cache
+                    WHERE lang_pair = ? AND src_hash IN ({placeholders})
+                """, [lang_pair] + hash_batch)
+                
+                for row in cursor.fetchall():
+                    src_hash = row["src_hash"]
+                    translated_text = row["translated_text"]
+                    orig_text = hash_to_text.get(src_hash)
+                    if orig_text:
+                        cached[orig_text] = translated_text
+    except Exception as e:
+        print(f"[AI REWRITER] Failed to query translation cache: {e}")
+        
+    return cached
+
+
+def save_translations_to_cache(translations: Dict[str, str], lang_pair: str):
+    """Save translations to the database cache"""
+    import hashlib
+    from core.database import get_db_connection
+    
+    if not translations:
+        return
+        
+    try:
+        with get_db_connection() as conn:
+            cursor = conn.cursor()
+            for src_text, trans_text in translations.items():
+                src_hash = hashlib.md5(src_text.strip().lower().encode("utf-8")).hexdigest()
+                cursor.execute("""
+                    INSERT OR REPLACE INTO translation_cache (src_hash, lang_pair, src_text, translated_text)
+                    VALUES (?, ?, ?, ?)
+                """, (src_hash, lang_pair, src_text, trans_text))
+            conn.commit()
+    except Exception as e:
+        print(f"[AI REWRITER] Failed to save translations to cache: {e}")
+
+
 async def rewrite_subtitles(subtitles: List[Dict], pm, job_id: str) -> List[Dict]:
     """Rewrite subtitles using dynamic LLM (OpenAI or Groq) - handles both VI->EN terms and EN->VI translation"""
+    
+    # Detect topic dynamically from video metadata or subtitles
+    video_filename = ""
+    try:
+        from repositories.job_repository import JobRepository
+        from config.constants import TEMP_DIR
+        job_repository = JobRepository(TEMP_DIR)
+        metadata = job_repository.load_metadata(job_id)
+        if metadata:
+            video_filename = metadata.video_filename or ""
+    except Exception as e:
+        print(f"[AI REWRITER] Failed to load job metadata for topic detection: {e}")
+
+    sample_sub_text = " ".join([sub['text'] for sub in subtitles[:20]])
+    topic = detect_topic(video_filename, sample_sub_text)
+    
+    # If new topic (not in config), dynamically extract terms
+    data = load_it_terms_json()
+    topics = data.get("topics", {})
+    if topic != "general" and topic not in topics:
+        await extract_and_save_new_topic(topic, sample_sub_text)
+        
+    topic_mapping, topic_preserve = load_it_terms_for_topic(topic)
     
     client, model, provider = get_llm_client_and_model()
     
     print("=" * 80)
     print(f"[AI REWRITER] Starting AI rewriting process using {provider.upper()}...")
+    print(f"[AI REWRITER] Topic detected: {topic.upper()}")
+    print(f"[AI REWRITER] Loaded {len(topic_mapping)} mappings and {len(topic_preserve)} preserve terms.")
     print(f"[AI REWRITER] Total subtitles to process: {len(subtitles)}")
     
     # Detect language from first few subtitles
+    from services.tts_engine import detect_language
     sample_text = " ".join([sub['text'] for sub in subtitles[:5]])
     detected_lang = detect_language(sample_text)
     print(f"[AI REWRITER] Detected language: {detected_lang.upper()}")
     print(f"[AI REWRITER] {provider.upper()} Model: {model}")
     print("=" * 80)
 
-    
     try:
-        batch_size = 25
-        batches = [subtitles[i:i + batch_size] for i in range(0, len(subtitles), batch_size)]
+        lang_pair = f"{detected_lang}:vi"
+        texts = [sub["text"] for sub in subtitles]
+        cached_map = get_cached_translations(texts, lang_pair)
+        
+        cached_subtitles = []
+        uncached_subtitles = []
+        
+        for sub in subtitles:
+            original_text = sub["text"]
+            if original_text in cached_map:
+                cached_subtitles.append({
+                    "index": sub["index"],
+                    "text": cached_map[original_text],
+                    "start_ms": sub["start_ms"],
+                    "end_ms": sub["end_ms"]
+                })
+            else:
+                uncached_subtitles.append(sub)
+                
+        if not uncached_subtitles:
+            print("[AI REWRITER] 100% of subtitles found in cache. Bypassing LLM rewrite entirely.")
+            await pm.update(job_id, 40, "Tái sử dụng bản dịch từ bộ đệm hoàn toàn.")
+            cached_subtitles.sort(key=lambda x: x["index"])
+            return cached_subtitles
+            
+        print(f"[AI REWRITER] Cache hit: {len(cached_subtitles)}/{len(subtitles)} subtitles. Translating {len(uncached_subtitles)} remaining subtitles.")
+        
+        batch_size = 60
+        batches = [uncached_subtitles[i:i + batch_size] for i in range(0, len(uncached_subtitles), batch_size)]
         total_batches = len(batches)
         
         completed_batches = 0
@@ -189,7 +355,7 @@ async def rewrite_subtitles(subtitles: List[Dict], pm, job_id: str) -> List[Dict
             # Create appropriate prompt based on detected language
             if detected_lang == "en":
                 # ENGLISH -> VIETNAMESE (preserve IT terms)
-                it_terms_list = ", ".join(IT_TERMS_TO_PRESERVE[:50])
+                it_terms_list = ", ".join(topic_preserve)
                 prompt = f"""Bạn là GIẢNG VIÊN IT người Việt, đang GIẢNG BÀI TRỰC TIẾP cho sinh viên.
 Nhiệm vụ của bạn là DỊCH SUBTITLE từ TIẾNG ANH sang TIẾNG VIỆT theo PHONG CÁCH NÓI.
 
@@ -326,7 +492,7 @@ OUTPUT:
                         fallback_batch = []
                         for sub in batch:
                             if detected_lang == "vi":
-                                replaced_text = auto_replace_it_terms(sub['text'])
+                                replaced_text = auto_replace_it_terms(sub['text'], topic_mapping)
                             else:
                                 replaced_text = sub['text']
                             
@@ -346,6 +512,8 @@ OUTPUT:
             batch_rewritten = []
             parsed_count = 0
             lines = response_text.strip().split("\n")
+            
+            new_translations = {}
 
             for line in lines:
                 line = line.strip()
@@ -360,10 +528,8 @@ OUTPUT:
                         
                         if original:
                             cleaned_text = text.strip()
-                            if detected_lang == "vi":
-                                final_text = auto_replace_it_terms(cleaned_text)
-                            else:
-                                final_text = cleaned_text
+                            # Luôn áp dụng hậu xử lý bằng từ điển để ép toàn bộ các thuật ngữ IT tiếng Việt lỡ bị dịch sai quay lại tiếng Anh
+                            final_text = auto_replace_it_terms(cleaned_text, topic_mapping)
                             
                             batch_rewritten.append({
                                 "index": idx,
@@ -372,10 +538,15 @@ OUTPUT:
                                 "end_ms": original["end_ms"]
                             })
                             parsed_count += 1
+                            new_translations[original["text"]] = final_text
                                 
                     except Exception as e:
                         print(f"[WARNING] Parse error batch {batch_idx} on line '{line}': {e}")
                         continue
+            
+            # Save newly translated batch to cache immediately
+            if parsed_count > 0 and new_translations:
+                save_translations_to_cache(new_translations, lang_pair)
             
             # If parsing failed completely, fallback
             if parsed_count == 0:
@@ -383,7 +554,7 @@ OUTPUT:
                 batch_rewritten = []
                 for sub in batch:
                     if detected_lang == "vi":
-                        replaced_text = auto_replace_it_terms(sub['text'])
+                        replaced_text = auto_replace_it_terms(sub['text'], topic_mapping)
                     else:
                         replaced_text = sub['text']
                     batch_rewritten.append({
@@ -407,6 +578,9 @@ OUTPUT:
         for batch_res in results:
             rewritten.extend(batch_res)
             
+        # Merge with cached translations
+        rewritten.extend(cached_subtitles)
+        
         # Sort by index to maintain correct order
         rewritten.sort(key=lambda x: x["index"])
 

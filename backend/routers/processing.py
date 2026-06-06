@@ -335,3 +335,78 @@ async def delete_kv(key: str):
     except Exception as e:
         logger.error(f"Failed to delete key-value: {e}")
         return JSONResponse(status_code=500, content={"error": str(e)})
+
+
+from typing import Optional
+
+class ChangeVoiceRequest(BaseModel):
+    tts_engine: str
+    tts_voice: Optional[str] = None
+
+
+@router.post("/jobs/{job_id}/change-voice", name="Change Voice for Completed Job")
+async def change_voice(job_id: str, request: ChangeVoiceRequest):
+    """
+    Regenerate the audio/video for a completed job with a new voice/engine,
+    reusing the translated subtitles to avoid LLM cost.
+    """
+    from core.database import get_db_connection
+    from services.pipeline import ProcessingPipeline
+    from utils.cache import TTSCache
+    import asyncio
+    
+    # 1. Load current metadata
+    metadata = job_repository.load_metadata(job_id)
+    if not metadata:
+        raise JobNotFoundException(job_id)
+        
+    # 2. Update metadata in SQLite and repo
+    metadata.tts_engine = request.tts_engine
+    metadata.tts_voice = request.tts_voice
+    
+    try:
+        with get_db_connection() as conn:
+            cursor = conn.cursor()
+            cursor.execute("""
+                UPDATE jobs 
+                SET status = 'pending', percent = 0, message = 'Bắt đầu chuyển đổi giọng đọc...',
+                    tts_engine = ?, tts_voice = ?, updated_at = CURRENT_TIMESTAMP
+                WHERE id = ?
+            """, (request.tts_engine, request.tts_voice, job_id))
+            conn.commit()
+    except Exception as e:
+        logger.error(f"Failed to update job for voice change in DB: {e}")
+        return JSONResponse(status_code=500, content={"error": "Lỗi cập nhật cơ sở dữ liệu"})
+        
+    job_repository.save_metadata(job_id, metadata)
+    
+    # 3. Clean up the target output files in the job directory so we don't return them before they are rewritten
+    job_dir = TEMP_DIR / job_id
+    audio_mp3 = job_dir / "audio.mp3"
+    output_mp4 = job_dir / "output.mp4"
+    if audio_mp3.exists():
+        audio_mp3.unlink()
+    if output_mp4.exists():
+        output_mp4.unlink()
+        
+    # Reset progress in progress manager
+    await progress_manager.update(job_id, 0, "Bắt đầu chuyển đổi giọng đọc...", status="pending")
+    
+    # 4. Start processing pipeline in background
+    tts_cache = TTSCache()
+    task = asyncio.create_task(
+        ProcessingPipeline.process(
+            job_id=job_id,
+            video_path=metadata.video_path,
+            srt_path=metadata.srt_path,
+            progress_manager=progress_manager,
+            tts_cache=tts_cache,
+            audio_only=metadata.audio_only,
+            tts_engine=request.tts_engine,
+            tts_voice=request.tts_voice
+        )
+    )
+    progress_manager.register_task(job_id, task)
+    
+    logger.info(f"Started voice change process for job {job_id} with voice {request.tts_voice}")
+    return {"status": "success", "message": "Đã bắt đầu chuyển đổi giọng đọc"}

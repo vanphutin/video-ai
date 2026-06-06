@@ -106,6 +106,15 @@ export class HistoryComponent {
             `
                 : ""
             }
+            ${
+              status === "completed"
+                ? `
+              <button class="history-btn change-voice-btn" data-job-id="${item.id}" title="Đổi giọng đọc">
+                <i class="fas fa-microphone"></i>
+              </button>
+            `
+                : ""
+            }
             <button class="history-btn delete-btn" data-job-id="${item.id}" title="Xóa">
               <i class="fas fa-trash"></i>
             </button>
@@ -132,6 +141,14 @@ export class HistoryComponent {
       btn.addEventListener("click", (e) => {
         e.stopPropagation();
         this.generateLearning(btn.dataset.jobId);
+      });
+    });
+
+    // Change Voice buttons
+    document.querySelectorAll(".change-voice-btn").forEach((btn) => {
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        this.promptChangeVoice(btn.dataset.jobId);
       });
     });
 
@@ -247,5 +264,176 @@ export class HistoryComponent {
       const progress = job.progress !== undefined ? job.progress : (job.status === "completed" ? 100 : 0);
       showToast(`${message} (${progress}%)`, "info");
     }
+  }
+
+  promptChangeVoice(jobId) {
+    const job = this.historyData.find(item => item.id === jobId);
+    const title = job ? job.name : "Dự án lồng tiếng";
+    this.promptTtsEngine(title).then(async (res) => {
+      if (res && res.engine) {
+        try {
+          showToast("Đang chuẩn bị chuyển đổi giọng đọc...", "info");
+          await apiService.changeVoice(jobId, res.engine, res.voice);
+          
+          // Clear old local job tracking if any
+          jobService.deleteJob(jobId);
+          
+          // Start tracking progress again
+          await jobService.startJob({ job_id: jobId, status: "pending" });
+          
+          // Force immediate re-fetch and re-render
+          await this.loadHistoryFromServer();
+          this.render();
+          
+          showToast("Đã bắt đầu chuyển đổi giọng đọc!", "success");
+        } catch (error) {
+          showToast("Lỗi chuyển đổi giọng đọc: " + error.message, "error");
+        }
+      }
+    });
+  }
+
+  promptTtsEngine(lessonName) {
+    return new Promise((resolve) => {
+      const modal = document.getElementById("ttsChoiceModal");
+      const closeBtn = document.getElementById("closeTtsChoiceModalBtn");
+      const cancelBtn = document.getElementById("cancelTtsChoiceBtn");
+      const confirmBtn = document.getElementById("confirmTtsChoiceBtn");
+      const voiceSelect = document.getElementById("modalTtsVoiceSelect");
+      const radios = document.querySelectorAll('#ttsChoiceModal input[name="ttsEngineRadio"]');
+      const lessonNameEl = document.getElementById("ttsModalLessonName");
+      const summaryTextEl = document.getElementById("ttsModalSummaryText");
+
+      if (!modal || !confirmBtn) {
+        resolve({ engine: "edge", voice: null });
+        return;
+      }
+
+      // Display lesson name in modal
+      if (lessonNameEl) {
+        lessonNameEl.textContent = lessonName || "—";
+        lessonNameEl.title = lessonName || "";
+      }
+
+      const ENGINE_LABELS = {
+        edge: "Edge TTS (Miễn phí & Ổn định)",
+        azure: "Azure TTS (Tính phí AI - Chất lượng cao)",
+        openai: "OpenAI TTS (Tính phí AI)"
+      };
+
+      const TTS_VOICES = {
+        edge: [
+          { value: "vi-VN-HoaiMyNeural", label: "Hoài My (Nữ Việt Nam)" },
+          { value: "vi-VN-NamMinhNeural", label: "Nam Minh (Nam Việt Nam)" },
+          { value: "en-US-EmmaNeural", label: "Emma (Nữ Tiếng Anh)" },
+          { value: "en-US-BrianNeural", label: "Brian (Nam Tiếng Anh)" }
+        ],
+        azure: [
+          { value: "vi-VN-HoaiMyNeural", label: "Hoài My (Nữ Việt Nam)" },
+          { value: "vi-VN-NamMinhNeural", label: "Nam Minh (Nam Việt Nam)" },
+          { value: "en-US-EmmaNeural", label: "Emma (Nữ Tiếng Anh)" },
+          { value: "en-US-BrianNeural", label: "Brian (Nam Tiếng Anh)" }
+        ],
+        openai: [
+          { value: "alloy", label: "Alloy (Trung tính)" },
+          { value: "echo", label: "Echo (Trầm ấm)" },
+          { value: "fable", label: "Fable (Mạnh mẽ)" },
+          { value: "onyx", label: "Onyx (Ấm áp)" },
+          { value: "nova", label: "Nova (Năng động)" },
+          { value: "shimmer", label: "Shimmer (Trong trẻo)" }
+        ]
+      };
+
+      const populateModalVoices = (engine) => {
+        if (!voiceSelect) return;
+        voiceSelect.innerHTML = "";
+        const list = TTS_VOICES[engine] || [];
+        list.forEach(v => {
+          const opt = document.createElement("option");
+          opt.value = v.value;
+          opt.textContent = v.label;
+          voiceSelect.appendChild(opt);
+        });
+      };
+
+      const updateSummary = () => {
+        if (!summaryTextEl) return;
+        let engineVal = "edge";
+        for (const radio of radios) {
+          if (radio.checked) { engineVal = radio.value; break; }
+        }
+        const voiceLabel = voiceSelect?.options[voiceSelect.selectedIndex]?.text || "Mặc định";
+        summaryTextEl.innerHTML = `
+          <div style="display:flex;flex-direction:column;gap:4px;">
+            <span>🎙️ Engine: <b>${ENGINE_LABELS[engineVal] || engineVal}</b></span>
+            <span>🗣️ Giọng đọc: <b>${voiceLabel}</b></span>
+          </div>
+        `;
+      };
+
+      modal.style.display = "flex";
+
+      let initialEngine = "edge";
+      for (const radio of radios) {
+        if (radio.checked) {
+          initialEngine = radio.value;
+          break;
+        }
+      }
+      populateModalVoices(initialEngine);
+      updateSummary();
+
+      const onRadioChange = (e) => {
+        populateModalVoices(e.target.value);
+        updateSummary();
+      };
+
+      const onVoiceChange = () => {
+        updateSummary();
+      };
+
+      radios.forEach(radio => {
+        radio.addEventListener("change", onRadioChange);
+      });
+
+      if (voiceSelect) {
+        voiceSelect.addEventListener("change", onVoiceChange);
+      }
+
+      const cleanup = () => {
+        closeBtn.removeEventListener("click", onCancel);
+        cancelBtn.removeEventListener("click", onCancel);
+        confirmBtn.removeEventListener("click", onConfirm);
+        radios.forEach(radio => {
+          radio.removeEventListener("change", onRadioChange);
+        });
+        if (voiceSelect) {
+          voiceSelect.removeEventListener("change", onVoiceChange);
+        }
+        modal.style.display = "none";
+      };
+
+      const onCancel = () => {
+        cleanup();
+        resolve(null);
+      };
+
+      const onConfirm = () => {
+        let selected = "edge";
+        for (const radio of radios) {
+          if (radio.checked) {
+            selected = radio.value;
+            break;
+          }
+        }
+        const selectedVoice = voiceSelect ? voiceSelect.value : null;
+        cleanup();
+        resolve({ engine: selected, voice: selectedVoice });
+      };
+
+      closeBtn.addEventListener("click", onCancel);
+      cancelBtn.addEventListener("click", onCancel);
+      confirmBtn.addEventListener("click", onConfirm);
+    });
   }
 }

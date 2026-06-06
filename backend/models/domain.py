@@ -33,6 +33,7 @@ class JobMetadata:
     mode: str = "unknown"
     tts_engine: str = "edge"
     tts_voice: Optional[str] = None
+    srt_hash: Optional[str] = None
 
     def to_dict(self) -> dict:
         """Convert to dictionary for JSON serialization"""
@@ -46,6 +47,7 @@ class JobMetadata:
             "mode": self.mode,
             "tts_engine": self.tts_engine,
             "tts_voice": self.tts_voice,
+            "srt_hash": self.srt_hash,
         }
 
     @classmethod
@@ -61,5 +63,7 @@ class JobMetadata:
             mode=data.get("mode", "unknown"),
             tts_engine=data.get("tts_engine", "edge"),
             tts_voice=data.get("tts_voice"),
+            srt_hash=data.get("srt_hash"),
         )
+
 

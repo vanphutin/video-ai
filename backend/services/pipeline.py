@@ -3,7 +3,10 @@ import asyncio
 from pathlib import Path
 from typing import Optional
 
+import json
+
 from config.constants import (
+    TEMP_DIR,
     MAX_PARALLEL_TTS_REQUESTS,
     MSG_PARSE_SRT,
     MSG_REWRITE_AI,
@@ -75,6 +78,7 @@ class ProcessingPipeline(BaseService):
         Execute full processing pipeline.
         """
         idempotency_key = None
+        srt_hash = None
         
         # Step 0: Check idempotency / duplicate submission
         try:
@@ -93,6 +97,56 @@ class ProcessingPipeline(BaseService):
             ProcessingPipeline._active_keys[idempotency_key] = job_id
         except Exception as hash_err:
             logger.warning(f"[PIPELINE] Failed to compute idempotency key: {hash_err}")
+
+        # Step 0.5: Try to reuse previous completed job results to save costs
+        if srt_hash:
+            try:
+                from core.database import get_db_connection
+                import shutil
+                from config.constants import TEMP_DIR
+                
+                past_job = None
+                with get_db_connection() as conn:
+                    cursor = conn.cursor()
+                    cursor.execute("""
+                        SELECT id FROM jobs 
+                        WHERE srt_hash = ? AND tts_engine = ? AND tts_voice IS ? AND audio_only = ? AND status = 'completed'
+                        ORDER BY created_at DESC LIMIT 1
+                    """, (srt_hash, tts_engine, tts_voice, 1 if audio_only else 0))
+                    past_job = cursor.fetchone()
+                    
+                if past_job:
+                    past_job_id = past_job["id"]
+                    past_job_dir = TEMP_DIR / past_job_id
+                    target_file_name = "audio.mp3" if audio_only else "output.mp4"
+                    past_target_file = past_job_dir / target_file_name
+                    
+                    if past_target_file.exists():
+                        logger.info(f"[PIPELINE] Found matching completed past job {past_job_id}. Reusing its results for job {job_id}.")
+                        
+                        # Copy files from old job directory to new job directory
+                        new_job_dir = TEMP_DIR / job_id
+                        new_job_dir.mkdir(exist_ok=True)
+                        
+                        # Copy target result file
+                        shutil.copy2(past_target_file, new_job_dir / target_file_name)
+                        
+                        # Copy learning content cache files if present
+                        for cache_file in past_job_dir.glob("*.json"):
+                            try:
+                                shutil.copy2(cache_file, new_job_dir / cache_file.name)
+                            except Exception:
+                                pass
+                                
+                        # Update progress to completed
+                        await progress_manager.update(job_id, PROGRESS_COMPLETE, MSG_COMPLETED, status=JobStatus.COMPLETED)
+                        
+                        if idempotency_key:
+                            ProcessingPipeline._active_keys.pop(idempotency_key, None)
+                        progress_manager.unregister_task(job_id)
+                        return
+            except Exception as reuse_err:
+                logger.warning(f"[PIPELINE] Failed to reuse past job: {reuse_err}", exc_info=True)
 
         try:
             # Server-side queue slot wait
@@ -116,21 +170,41 @@ class ProcessingPipeline(BaseService):
                     logger.info(f"Job {job_id} cancelled by user before AI rewrite")
                     return
      
-                # Step 2: Rewrite subtitles with AI
-                is_vietnamese = is_vietnamese_srt(srt_path)
-     
-                if is_vietnamese:
-                    await progress_manager.update(job_id, PROGRESS_REWRITE_AI, MSG_VIETNAMESE_DETECTED)
-                    rewritten = subtitles
-                    logger.info(f"Vietnamese subtitles detected for job {job_id} - skipping rewrite")
-                else:
-                    await progress_manager.update(job_id, PROGRESS_REWRITE_AI, MSG_REWRITE_AI)
+                # Step 2: Rewrite subtitles with AI (or load cached translation)
+                rewritten = None
+                job_dir = TEMP_DIR / job_id
+                translated_path = job_dir / "subtitles_translated.json"
+                if translated_path.exists():
                     try:
-                        rewritten = await rewrite_subtitles(subtitles, progress_manager, job_id)
-                        logger.info(f"Subtitles rewritten for job {job_id}")
-                    except Exception as e:
-                        logger.error(f"AI rewrite failed for job {job_id}: {e}")
+                        with open(translated_path, "r", encoding="utf-8") as f:
+                            rewritten = json.load(f)
+                        logger.info(f"[PIPELINE] Reusing cached translated subtitles from {translated_path}")
+                    except Exception as load_err:
+                        logger.warning(f"[PIPELINE] Failed to load cached translated subtitles: {load_err}")
+                
+                if rewritten is None:
+                    is_vietnamese = is_vietnamese_srt(srt_path)
+                    if is_vietnamese:
+                        await progress_manager.update(job_id, PROGRESS_REWRITE_AI, MSG_VIETNAMESE_DETECTED)
                         rewritten = subtitles
+                        logger.info(f"Vietnamese subtitles detected for job {job_id} - skipping rewrite")
+                    else:
+                        await progress_manager.update(job_id, PROGRESS_REWRITE_AI, MSG_REWRITE_AI)
+                        try:
+                            rewritten = await rewrite_subtitles(subtitles, progress_manager, job_id)
+                            logger.info(f"Subtitles rewritten for job {job_id}")
+                        except Exception as e:
+                            logger.error(f"AI rewrite failed for job {job_id}: {e}")
+                            rewritten = subtitles
+                        
+                        # Save translated subtitles to disk for subsequent voice changes
+                        try:
+                            job_dir.mkdir(exist_ok=True)
+                            with open(translated_path, "w", encoding="utf-8") as f:
+                                json.dump(rewritten, f, ensure_ascii=False, indent=2)
+                            logger.info(f"[PIPELINE] Saved translated subtitles cache to {translated_path}")
+                        except Exception as save_err:
+                            logger.warning(f"[PIPELINE] Failed to save translated subtitles cache: {save_err}")
      
                 # Check cancellation
                 status_data = progress_manager.get_status(job_id)

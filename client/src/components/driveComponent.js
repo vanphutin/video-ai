@@ -28,6 +28,10 @@ export class DriveComponent {
     this.checkDriveStatus();
     this.setupSubTabs();
     this.setupLinkForm();
+    window.addEventListener("vidlearn:exitCourseMode", () => {
+      const storedFolderId = storageService.getItem("vidlearn_drive_folder_id") || "root";
+      this.loadFolder(storedFolderId);
+    });
   }
 
   // ─── Auth ────────────────────────────────────────────────────────────────
@@ -73,7 +77,14 @@ export class DriveComponent {
     if (storedFolderId && storedBreadcrumbs) {
       try {
         this.breadcrumbs = JSON.parse(storedBreadcrumbs);
-        this.loadFolder(storedFolderId);
+        
+        // Skip background folder file listing on startup if we are in course mode
+        const inCourseMode = storageService.getItem("vidlearn_course_mode") === "true";
+        if (!inCourseMode) {
+          this.loadFolder(storedFolderId);
+        } else {
+          console.log("[DriveComponent] Skipping startup loadFolder because we are in course study mode.");
+        }
       } catch (err) {
         this.loadFolder("root");
       }
@@ -226,12 +237,20 @@ export class DriveComponent {
     const list = document.getElementById("explorerList");
     if (!list) return;
 
-    if (!files.length) {
-      list.innerHTML = `<div style="padding:2rem;text-align:center;color:var(--text-muted);font-size:.88rem">Thư mục trống</div>`;
+    // Chỉ hiển thị thư mục, tệp video và tệp phụ đề (.srt)
+    const filteredFiles = files.filter((f) => {
+      const isFolder = f.mimeType === "application/vnd.google-apps.folder";
+      const isVideo = this._isVideo(f);
+      const isSrt = this._isSrt(f);
+      return isFolder || isVideo || isSrt;
+    });
+
+    if (!filteredFiles.length) {
+      list.innerHTML = `<div style="padding:2rem;text-align:center;color:var(--text-muted);font-size:.88rem">Thư mục không có video hoặc phụ đề phù hợp</div>`;
       return;
     }
 
-    list.innerHTML = files
+    list.innerHTML = filteredFiles
       .map((f) => {
         const isFolder = f.mimeType === "application/vnd.google-apps.folder";
         const isVideo = this._isVideo(f);

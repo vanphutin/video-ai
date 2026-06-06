@@ -137,6 +137,9 @@ async def generate_speech_azure(text: str, voice: str = "vi-VN-HoaiMyNeural") ->
 
 async def generate_speech(text: str, cache, tts_engine: str = "edge", tts_voice: str = None) -> AudioSegment:
     """Generate speech using specified engine, with fallback."""
+    import hashlib
+    from pathlib import Path
+
     # Detect language
     lang_code = detect_language(text)
     
@@ -160,6 +163,23 @@ async def generate_speech(text: str, cache, tts_engine: str = "edge", tts_voice:
         safe_text = text[:30].encode('ascii', errors='replace').decode('ascii')
         print(f"[TTS RAM CACHE HIT] {safe_text}...")
         return cached
+
+    # Disk cache lookup
+    key_hash = hashlib.md5(cache_key.encode("utf-8")).hexdigest()
+    disk_cache_dir = Path("data/tts_cache")
+    disk_cache_dir.mkdir(exist_ok=True, parents=True)
+    disk_cache_file = disk_cache_dir / f"{key_hash}.mp3"
+
+    if disk_cache_file.exists():
+        try:
+            audio = AudioSegment.from_file(str(disk_cache_file), format="mp3")
+            # Save to RAM cache for future fast access
+            cache.set(cache_key, audio)
+            safe_text = text[:30].encode('ascii', errors='replace').decode('ascii')
+            print(f"[TTS DISK CACHE HIT] {safe_text}...")
+            return audio
+        except Exception as disk_err:
+            print(f"[TTS DISK CACHE ERROR] Failed to load disk cached file: {disk_err}")
 
     safe_text = text[:30].encode('ascii', errors='replace').decode('ascii')
     print(f"[TTS GENERATING] (Engine: {tts_engine}, Voice: {voice_to_use}) {safe_text}...")
@@ -217,6 +237,12 @@ async def generate_speech(text: str, cache, tts_engine: str = "edge", tts_voice:
 
     if audio:
         cache.set(cache_key, audio)
+        try:
+            audio.export(str(disk_cache_file), format="mp3")
+            print(f"[TTS DISK CACHE SAVED] Saved to {disk_cache_file}")
+        except Exception as export_err:
+            print(f"[TTS DISK CACHE SAVE ERROR] Failed to export audio to disk cache: {export_err}")
 
     return audio
+
 

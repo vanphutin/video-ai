@@ -330,9 +330,9 @@ export default class VidLearnApp {
   }
 
   restoreState() {
-    const inCourseMode = localStorage.getItem("vidlearn_course_mode") === "true";
-    const courseFolderId = localStorage.getItem("vidlearn_course_folder_id");
-    const courseFolderName = localStorage.getItem("vidlearn_course_folder_name");
+    const inCourseMode = storageService.getItem("vidlearn_course_mode") === "true";
+    const courseFolderId = storageService.getItem("vidlearn_course_folder_id");
+    const courseFolderName = storageService.getItem("vidlearn_course_folder_name");
 
     if (inCourseMode && courseFolderId) {
       setTimeout(() => {

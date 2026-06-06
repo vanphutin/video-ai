@@ -211,6 +211,10 @@ class CourseStudyComponent {
     this.activePollingInterval = null;
     this.isLoadingMore = false;
 
+    // Track currently playing lesson for voice change
+    this.playingJobId = null;
+    this.playingVideoName = null;
+
     // Track active job IDs for quiz/practice loaded
     this.currentQuizJobId = null;
     this.currentPracticeJobId = null;
@@ -294,6 +298,18 @@ class CourseStudyComponent {
             cancelStudyBtn.innerHTML = '<i class="fas fa-ban" style="margin-right: 6px;"></i> Hủy tiến trình lồng tiếng';
           }
         }
+      });
+    }
+
+    // Change voice button in player view
+    const studyChangeVoiceBtn = document.getElementById("studyChangeVoiceBtn");
+    if (studyChangeVoiceBtn) {
+      studyChangeVoiceBtn.addEventListener("click", () => {
+        if (!this.playingJobId) {
+          showToast("Không có bài học nào đang phát để đổi giọng đọc", "warning");
+          return;
+        }
+        this.studyChangeVoice(this.playingJobId, this.playingVideoName || "Bài học");
       });
     }
 
@@ -1289,6 +1305,10 @@ class CourseStudyComponent {
     this.stopMedia();
     this.showView("player");
 
+    // Track currently playing lesson for voice change
+    this.playingJobId = jobId;
+    this.playingVideoName = videoName;
+
     if (this.playerTitle) this.playerTitle.textContent = videoName;
 
     // Reset Learning Content
@@ -1336,6 +1356,35 @@ class CourseStudyComponent {
     } catch (error) {
       console.error("Failed to load lesson media URL:", error);
       showToast("Lỗi tải bài học: " + error.message, "error");
+    }
+  }
+
+  async studyChangeVoice(jobId, videoName) {
+    const res = await this.promptTtsEngine(videoName);
+    if (!res || !res.engine) return;
+
+    try {
+      showToast("Đang chuẩn bị chuyển đổi giọng đọc...", "info");
+      this.stopMedia();
+      await apiService.changeVoice(jobId, res.engine, res.voice);
+
+      // Find the active lesson to reuse in trackJobProgress
+      const lesson = this.activeLesson?.lesson;
+      const chapterId = this.activeLesson?.chapterId;
+
+      if (lesson && chapterId) {
+        this.trackJobProgress(jobId, chapterId, lesson);
+      } else {
+        // Fallback: just show progress view and poll
+        this.showView("progress");
+        if (this.progressFill) this.progressFill.style.width = "0%";
+        if (this.progressPercent) this.progressPercent.textContent = "0%";
+        if (this.progressMessage) this.progressMessage.textContent = "Đang chuyển đổi giọng đọc...";
+      }
+
+      showToast("Đã bắt đầu chuyển đổi giọng đọc!", "success");
+    } catch (error) {
+      showToast("Lỗi chuyển đổi giọng đọc: " + error.message, "error");
     }
   }
 

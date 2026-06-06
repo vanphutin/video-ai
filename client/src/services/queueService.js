@@ -54,10 +54,47 @@ class QueueService {
   }
 
   /**
+   * Get queue configuration settings from localStorage
+   */
+  getQueueSettings() {
+    try {
+      const saved = storageService.getItem("vidlearn_queue_settings");
+      if (saved) {
+        return JSON.parse(saved);
+      }
+    } catch (e) {
+      console.error("Failed to load queue settings:", e);
+    }
+    return {
+      audioOnly: false,
+      ttsEngine: "edge",
+      ttsVoice: "vi-VN-HoaiMyNeural"
+    };
+  }
+
+  /**
+   * Save queue configuration settings to localStorage
+   */
+  saveQueueSettings(settings) {
+    try {
+      storageService.setItem("vidlearn_queue_settings", JSON.stringify(settings));
+    } catch (e) {
+      console.error("Failed to save queue settings:", e);
+    }
+  }
+
+  /**
    * Add a new item to the queue
    */
   addToQueue(itemData) {
+    const settings = this.getQueueSettings();
     const id = "q_" + Date.now() + "_" + Math.random().toString(36).substr(2, 5);
+    
+    // Fallback to queue defaults if not specified explicitly
+    const ttsEngine = itemData.ttsEngine !== undefined && itemData.ttsEngine !== null ? itemData.ttsEngine : settings.ttsEngine;
+    const ttsVoice = itemData.ttsVoice !== undefined && itemData.ttsVoice !== null ? itemData.ttsVoice : settings.ttsVoice;
+    const audioOnly = itemData.audioOnly !== undefined && itemData.audioOnly !== null ? itemData.audioOnly : settings.audioOnly;
+
     const newItem = {
       id,
       name: itemData.name,
@@ -68,9 +105,9 @@ class QueueService {
       chapterId: itemData.chapterId || null,
       videoId: itemData.videoId || null,
       srtId: itemData.srtId || null,
-      audioOnly: itemData.audioOnly || false,
-      ttsEngine: itemData.ttsEngine || "edge",
-      ttsVoice: itemData.ttsVoice || null,
+      audioOnly: audioOnly,
+      ttsEngine: ttsEngine,
+      ttsVoice: ttsVoice,
       fileData: itemData.fileData || null, // in-memory File objects
       jobId: null
     };

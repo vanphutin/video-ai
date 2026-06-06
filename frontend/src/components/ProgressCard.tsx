@@ -1,0 +1,116 @@
+import type { JobStatus } from '../types'
+
+interface ProgressCardProps {
+  jobId: string
+  percent: number
+  message: string
+  status: JobStatus
+  audioOnly: boolean
+  onCancel: () => void
+  onDownload: () => void
+  onLearn: () => void
+  onChangeVoice: () => void
+}
+
+const STATUS_LABEL: Record<JobStatus, string> = {
+  pending: 'Chờ xử lý',
+  processing: 'Đang xử lý',
+  completed: 'Hoàn thành',
+  error: 'Lỗi',
+  cancelled: 'Đã hủy',
+}
+
+const STATUS_COLOR: Record<JobStatus, string> = {
+  pending: 'var(--yellow)',
+  processing: 'var(--accent)',
+  completed: 'var(--green)',
+  error: 'var(--red)',
+  cancelled: 'var(--text-muted)',
+}
+
+const BTN = 'rounded-lg px-3 py-1.5 text-xs font-medium transition-colors border'
+
+export function ProgressCard({ jobId, percent, message, status, audioOnly, onCancel, onDownload, onLearn, onChangeVoice }: ProgressCardProps) {
+  const isActive = status === 'pending' || status === 'processing'
+  const isCompleted = status === 'completed'
+  const isError = status === 'error'
+
+  return (
+    <div
+      className="rounded-xl p-4 space-y-3"
+      style={{ background: 'var(--bg-surface)', border: '1px solid var(--border)' }}
+    >
+      {/* Header */}
+      <div className="flex items-center justify-between">
+        <div>
+          <p className="text-xs" style={{ color: 'var(--text-muted)' }}>Job ID</p>
+          <p className="font-mono text-xs mt-0.5" style={{ color: 'var(--text-secondary)' }}>{jobId.slice(0, 16)}…</p>
+        </div>
+        <div className="flex items-center gap-2">
+          <span
+            className="inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold"
+            style={{ color: STATUS_COLOR[status], background: `${STATUS_COLOR[status]}1a` }}
+          >
+            {STATUS_LABEL[status]}
+          </span>
+          {audioOnly && (
+            <span className="rounded-full px-2 py-0.5 text-xs" style={{ background: 'var(--blue-subtle)', color: 'var(--blue)' }}>
+              Audio only
+            </span>
+          )}
+        </div>
+      </div>
+
+      {/* Progress bar */}
+      {!isError && status !== 'cancelled' && (
+        <div>
+          <div className="flex justify-between text-xs mb-1.5" style={{ color: 'var(--text-muted)' }}>
+            <span className="truncate pr-2">{message}</span>
+            <span className="shrink-0 font-medium" style={{ color: 'var(--text-primary)' }}>{percent}%</span>
+          </div>
+          <div className="h-1.5 w-full rounded-full overflow-hidden" style={{ background: 'var(--bg-elevated)' }}>
+            <div
+              className="h-full rounded-full transition-all duration-500"
+              style={{ width: `${percent}%`, background: STATUS_COLOR[status] }}
+            />
+          </div>
+        </div>
+      )}
+
+      {/* Error */}
+      {isError && (
+        <div className="rounded-lg p-3 text-sm" style={{ background: 'var(--red-subtle)', color: 'var(--red)' }}>
+          {message}
+        </div>
+      )}
+
+      {/* Actions */}
+      <div className="flex flex-wrap gap-2">
+        {isActive && (
+          <button type="button" onClick={onCancel} className={BTN}
+            style={{ color: 'var(--red)', borderColor: 'var(--red)', background: 'var(--red-subtle)' }}>
+            Hủy
+          </button>
+        )}
+        {isCompleted && (
+          <>
+            <button type="button" onClick={onDownload} className={BTN}
+              style={{ color: 'var(--green)', borderColor: 'var(--green)', background: 'var(--green-subtle)' }}>
+              Tải xuống
+            </button>
+            <button type="button" onClick={onLearn} className={BTN}
+              style={{ color: 'var(--accent)', borderColor: 'var(--accent)', background: 'var(--accent-subtle)' }}>
+              Học bài
+            </button>
+          </>
+        )}
+        {(isCompleted || isError) && (
+          <button type="button" onClick={onChangeVoice} className={BTN}
+            style={{ color: 'var(--text-secondary)', borderColor: 'var(--border)', background: 'var(--bg-elevated)' }}>
+            Đổi giọng
+          </button>
+        )}
+      </div>
+    </div>
+  )
+}

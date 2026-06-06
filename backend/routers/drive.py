@@ -195,34 +195,8 @@ async def drive_list(folder_id: str = "root"):
             elif f.get('name', '').endswith('.srt') or target_mime == 'application/x-subrip':
                 srts.append(f)
         
-        # Resolve missing duration metadata for videos
-        missing_pairs = [
-            (v, find_matching_srt(v.get('name'), srts))
-            for v in videos
-            if not v.get('videoMediaMetadata', {}).get('durationMillis')
-        ]
-        missing_pairs = [(v, s) for v, s in missing_pairs if s]
-        
-        if missing_pairs:
-            try:
-                creds = GoogleDriveManager.get_credentials()
-                if creds:
-                    def process_pair(pair):
-                        video, srt = pair
-                        srt_file_id = srt.get('id')
-                        if srt.get('mimeType') == 'application/vnd.google-apps.shortcut':
-                            srt_file_id = srt.get('shortcutDetails', {}).get('targetId', srt_file_id)
-                        
-                        duration_ms = get_srt_duration_millis(creds, srt_file_id)
-                        if duration_ms:
-                            if 'videoMediaMetadata' not in video or video['videoMediaMetadata'] is None:
-                                video['videoMediaMetadata'] = {}
-                            video['videoMediaMetadata']['durationMillis'] = str(duration_ms)
-                    
-                    with ThreadPoolExecutor(max_workers=5) as executor:
-                        list(executor.map(process_pair, missing_pairs))
-            except Exception as e:
-                logger.warning(f"Failed to resolve durations: {e}")
+        # Skip resolving missing duration metadata via SRT parsing to prevent timeouts and latency
+        pass
         
         return DriveListResponse(files=files)
     
@@ -329,17 +303,8 @@ def scan_single_chapter(chapter_folder: dict) -> ChapterInfo | None:
         video_name = video.get("name", "")
         matched_srt = find_matching_srt(video_name, srts)
 
-        # Duration: prefer video metadata, fallback to SRT parse
+        # Duration: prefer video metadata, skip falling back to SRT parse to avoid network overhead
         duration_ms = _extract_duration_ms(video)
-        if duration_ms is None and matched_srt:
-            try:
-                if creds is None:
-                    creds = GoogleDriveManager.get_credentials()
-                if creds:
-                    srt_id = _resolve_id(matched_srt)
-                    duration_ms = get_srt_duration_millis(creds, srt_id)
-            except Exception as e:
-                logger.debug(f"[scan_single_chapter] Could not get SRT duration for '{video_name}': {e}")
 
         lessons.append(LessonInfo(
             video_id=video_id,
@@ -515,6 +480,12 @@ async def process_drive_job(
         else:
             await asyncio.to_thread(GoogleDriveManager.download_file_by_id, srt_id, str(srt_path))
         
+        # Calculate srt_hash
+        import hashlib
+        with open(srt_path, "rb") as f:
+            srt_content = f.read()
+        srt_hash = hashlib.md5(srt_content).hexdigest()
+
         # Save metadata
         from models.domain import JobMetadata
         metadata = JobMetadata(
@@ -526,7 +497,8 @@ async def process_drive_job(
             audio_only=audio_only,
             mode="drive",
             tts_engine=tts_engine,
-            tts_voice=tts_voice
+            tts_voice=tts_voice,
+            srt_hash=srt_hash
         )
         job_repository.save_metadata(job_id, metadata)
         

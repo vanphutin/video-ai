@@ -55,6 +55,18 @@ def init_db():
             )
         """)
         
+        # Create translation_cache table
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS translation_cache (
+                src_hash TEXT NOT NULL,
+                lang_pair TEXT NOT NULL,
+                src_text TEXT NOT NULL,
+                translated_text TEXT NOT NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                PRIMARY KEY (src_hash, lang_pair)
+            )
+        """)
+        
         conn.commit()
         logger.info("Database initialized successfully.")
 

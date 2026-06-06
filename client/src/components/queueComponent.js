@@ -1,4 +1,5 @@
 import queueService from "../services/queueService.js";
+import { showToast } from "../utils/ui.js";
 
 class QueueComponent {
   constructor() {
@@ -29,6 +30,98 @@ class QueueComponent {
     }
     if (this.clearCourseQueueBtn) {
       this.clearCourseQueueBtn.addEventListener("click", clearAction);
+    }
+
+    // Queue Settings Modal logic
+    const modal = document.getElementById("queueSettingsModal");
+    const openBtn = document.getElementById("queueSettingsBtn");
+    const closeBtn = document.getElementById("closeQueueSettingsModalBtn");
+    const cancelBtn = document.getElementById("cancelQueueSettingsBtn");
+    const saveBtn = document.getElementById("saveQueueSettingsBtn");
+    
+    const modeSelect = document.getElementById("queueDefaultModeSelect");
+    const engineSelect = document.getElementById("queueDefaultEngineSelect");
+    const voiceSelect = document.getElementById("queueDefaultVoiceSelect");
+
+    const TTS_VOICES = {
+      edge: [
+        { value: "vi-VN-HoaiMyNeural", label: "Hoài My (Nữ Việt Nam)" },
+        { value: "vi-VN-NamMinhNeural", label: "Nam Minh (Nam Việt Nam)" },
+        { value: "en-US-EmmaNeural", label: "Emma (Nữ Tiếng Anh)" },
+        { value: "en-US-BrianNeural", label: "Brian (Nam Tiếng Anh)" }
+      ],
+      azure: [
+        { value: "vi-VN-HoaiMyNeural", label: "Hoài My (Nữ Việt Nam)" },
+        { value: "vi-VN-NamMinhNeural", label: "Nam Minh (Nam Việt Nam)" },
+        { value: "en-US-EmmaNeural", label: "Emma (Nữ Tiếng Anh)" },
+        { value: "en-US-BrianNeural", label: "Brian (Nam Tiếng Anh)" }
+      ],
+      openai: [
+        { value: "alloy", label: "Alloy (Trung tính)" },
+        { value: "echo", label: "Echo (Trầm ấm)" },
+        { value: "fable", label: "Fable (Mạnh mẽ)" },
+        { value: "onyx", label: "Onyx (Ấm áp)" },
+        { value: "nova", label: "Nova (Năng động)" },
+        { value: "shimmer", label: "Shimmer (Trong trẻo)" }
+      ]
+    };
+
+    const populateVoices = (engine, activeVoice = null) => {
+      if (!voiceSelect) return;
+      voiceSelect.innerHTML = "";
+      const list = TTS_VOICES[engine] || [];
+      list.forEach(v => {
+        const opt = document.createElement("option");
+        opt.value = v.value;
+        opt.textContent = v.label;
+        if (activeVoice && v.value === activeVoice) {
+          opt.selected = true;
+        }
+        voiceSelect.appendChild(opt);
+      });
+    };
+
+    if (openBtn && modal) {
+      openBtn.addEventListener("click", () => {
+        const currentSettings = queueService.getQueueSettings();
+        
+        if (modeSelect) modeSelect.value = currentSettings.audioOnly ? "audio" : "video";
+        if (engineSelect) engineSelect.value = currentSettings.ttsEngine || "edge";
+        
+        populateVoices(engineSelect ? engineSelect.value : "edge", currentSettings.ttsVoice);
+        
+        modal.style.display = "flex";
+      });
+    }
+
+    if (engineSelect) {
+      engineSelect.addEventListener("change", (e) => {
+        populateVoices(e.target.value);
+      });
+    }
+
+    const closeModal = () => {
+      if (modal) modal.style.display = "none";
+    };
+
+    if (closeBtn) closeBtn.addEventListener("click", closeModal);
+    if (cancelBtn) cancelBtn.addEventListener("click", closeModal);
+
+    if (saveBtn) {
+      saveBtn.addEventListener("click", () => {
+        const audioOnly = modeSelect ? (modeSelect.value === "audio") : false;
+        const ttsEngine = engineSelect ? engineSelect.value : "edge";
+        const ttsVoice = voiceSelect ? voiceSelect.value : null;
+
+        queueService.saveQueueSettings({
+          audioOnly,
+          ttsEngine,
+          ttsVoice
+        });
+
+        showToast("Đã lưu cấu hình hàng đợi mặc định!", "success");
+        closeModal();
+      });
     }
 
     // Initial render

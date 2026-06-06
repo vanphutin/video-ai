@@ -8,7 +8,7 @@ import asyncio
 
 from utils.llm_client import get_llm_client_and_model
 from services.srt_parser import parse_srt
-from services.ai_rewriter import IT_TERMS_TO_PRESERVE
+from services.ai_rewriter import get_all_preserve_terms
 
 
 
@@ -17,15 +17,26 @@ TEMP_DIR = Path("temp")
 
 
 def _load_job_meta(job_id: str) -> Dict[str, Any]:
-    """Đọc meta.json để lấy thông tin file SRT, video..."""
-    job_dir = TEMP_DIR / job_id
-    meta_path = job_dir / "meta.json"
+    """Đọc thông tin từ SQLite database qua JobRepository"""
+    from repositories.job_repository import JobRepository
+    from config.constants import TEMP_DIR
+    
+    job_repository = JobRepository(TEMP_DIR)
+    metadata = job_repository.load_metadata(job_id)
+    if not metadata:
+        raise FileNotFoundError(f"Job metadata not found in database for job {job_id}")
 
-    if not meta_path.exists():
-        raise FileNotFoundError(f"meta.json not found for job {job_id}")
-
-    with open(meta_path, "r", encoding="utf-8") as f:
-        return json.load(f)
+    return {
+        "job_id": metadata.job_id,
+        "video_path": metadata.video_path,
+        "srt_path": metadata.srt_path,
+        "video_filename": metadata.video_filename,
+        "srt_filename": metadata.srt_filename,
+        "audio_only": metadata.audio_only,
+        "mode": metadata.mode,
+        "tts_engine": metadata.tts_engine,
+        "tts_voice": metadata.tts_voice
+    }
 
 
 def _extract_plain_text_from_srt(srt_path: str) -> str:
@@ -38,11 +49,11 @@ def _extract_plain_text_from_srt(srt_path: str) -> str:
 def _pick_candidate_it_terms(text: str, max_terms: int = 30) -> List[str]:
     """
     Lọc ra một số IT terms gợi ý để nhắc AI tập trung.
-    Ở đây mình đơn giản: chọn những term trong IT_TERMS_TO_PRESERVE có xuất hiện trong text.
     """
     lower_text = text.lower()
     candidates = []
-    for term in IT_TERMS_TO_PRESERVE:
+    preserve_terms = get_all_preserve_terms()
+    for term in preserve_terms:
         if term.lower() in lower_text:
             candidates.append(term)
         if len(candidates) >= max_terms:

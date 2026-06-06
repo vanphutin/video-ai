@@ -61,6 +61,11 @@ async def upload_files(
         with open(srt_path, "wb") as f:
             shutil.copyfileobj(srt.file, f)
         logger.debug(f"SRT saved: {srt_path}")
+        # Calculate srt_hash
+        import hashlib
+        with open(srt_path, "rb") as f:
+            srt_content = f.read()
+        srt_hash = hashlib.md5(srt_content).hexdigest()
 
         # Create and save metadata
         metadata = JobMetadata(
@@ -72,10 +77,10 @@ async def upload_files(
             audio_only=audio_only,
             mode="upload",
             tts_engine=tts_engine,
-            tts_voice=tts_voice
+            tts_voice=tts_voice,
+            srt_hash=srt_hash
         )
         job_repository.save_metadata(job_id, metadata)
-
         # Set job status to processing immediately to avoid JobNotFoundException on early cancel
         await progress_manager.update(job_id, 0, "Đang khởi tạo...", status="processing")
 

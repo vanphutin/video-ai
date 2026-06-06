@@ -13,6 +13,7 @@ class JobRepository:
         self.temp_dir = temp_dir
         self.temp_dir.mkdir(exist_ok=True)
 
+
     def save_metadata(self, job_id: str, metadata: JobMetadata) -> None:
         """Save job metadata to SQLite database"""
         try:
@@ -22,8 +23,8 @@ class JobRepository:
                 cursor.execute("""
                     INSERT INTO jobs (
                         id, video_path, srt_path, video_filename, srt_filename,
-                        audio_only, mode, tts_engine, tts_voice, status, percent, message, updated_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'processing', 0, 'Đang khởi tạo...', CURRENT_TIMESTAMP)
+                        audio_only, mode, tts_engine, tts_voice, srt_hash, status, percent, message, updated_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'processing', 0, 'Đang khởi tạo...', CURRENT_TIMESTAMP)
                     ON CONFLICT(id) DO UPDATE SET
                         video_path=excluded.video_path,
                         srt_path=excluded.srt_path,
@@ -33,6 +34,7 @@ class JobRepository:
                         mode=excluded.mode,
                         tts_engine=excluded.tts_engine,
                         tts_voice=excluded.tts_voice,
+                        srt_hash=excluded.srt_hash,
                         updated_at=CURRENT_TIMESTAMP
                 """, (
                     metadata.job_id,
@@ -43,7 +45,8 @@ class JobRepository:
                     1 if metadata.audio_only else 0,
                     metadata.mode,
                     metadata.tts_engine,
-                    metadata.tts_voice
+                    metadata.tts_voice,
+                    metadata.srt_hash
                 ))
                 conn.commit()
             logger.debug(f"Metadata saved to database for job {job_id}")
@@ -62,6 +65,11 @@ class JobRepository:
             if not row:
                 return None
                 
+            # Safely fetch srt_hash from sqlite row dict keys if present
+            srt_hash_val = None
+            if "srt_hash" in row.keys():
+                srt_hash_val = row["srt_hash"]
+                
             return JobMetadata(
                 job_id=row["id"],
                 video_path=row["video_path"],
@@ -71,7 +79,8 @@ class JobRepository:
                 audio_only=bool(row["audio_only"]),
                 mode=row["mode"],
                 tts_engine=row["tts_engine"],
-                tts_voice=row["tts_voice"]
+                tts_voice=row["tts_voice"],
+                srt_hash=srt_hash_val
             )
         except Exception as e:
             logger.error(f"Failed to load metadata from database for job {job_id}: {e}")

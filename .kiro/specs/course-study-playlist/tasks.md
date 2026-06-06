@@ -62,7 +62,7 @@ Triển khai tính năng Course Study Playlist Mode theo thứ tự: Backend API
     - **Property 4: Progress localStorage round-trip**
     - **Validates: Requirements 4.1, 4.2, 4.3**
 
-- [~] 6. Implement sidebar rendering và lazy loading trong `CourseStudyComponent`
+- [ ] 6. Implement sidebar rendering và lazy loading trong `CourseStudyComponent`
   - [ ] 6.1 Thêm class `CourseStudyComponent` với state management và method khởi tạo
     - State: `folderId`, `folderName`, `chapters[]`, `totalChapters`, `nextOffset`, `hasMore`, `activeLesson`, `isLoadingMore`, `progress`
     - `enter(detail)`: reset state, đọc progress từ localStorage, show `#courseStudyLayout`, ẩn `#uploadSection`, set `#studyCourseName`
@@ -88,7 +88,7 @@ Triển khai tính năng Course Study Playlist Mode theo thứ tự: Backend API
     - **Property 5: Progress bar matches completion ratio**
     - **Validates: Requirements 2.6, 4.5**
 
-- [~] 7. Implement `Study_Player` — phát bài học và xử lý lồng tiếng
+- [ ] 7. Implement `Study_Player` — phát bài học và xử lý lồng tiếng
   - [ ] 7.1 Implement `playLesson(lesson)` — phát bài học đã hoàn thành
     - Lấy download URL từ `job_id` đã lưu
     - Hiển thị `#studyPlayerView`, set src cho `#studyResultVideo` hoặc `#studyResultAudio`
@@ -129,7 +129,7 @@ Triển khai tính năng Course Study Playlist Mode theo thứ tự: Backend API
     - **Property 6: Auto-next respects playlist order without crossing boundaries**
     - **Validates: Requirements 3.6**
 
-- [~] 8. Implement Study_Player — learning notes và nút download
+- [ ] 8. Implement Study_Player — learning notes và nút download
   - [ ] 8.1 Implement `handleLearningContent(jobId)` trong Study_Player
     - Lắng nghe click trên `#studyLearnBtn`
     - Hiển thị loading state trong `#studyLearningContent`
@@ -142,12 +142,12 @@ Triển khai tính năng Course Study Playlist Mode theo thứ tự: Backend API
     - Khi click: gọi `apiService.downloadResult(jobId)` và trigger browser download
     - _Requirements: 3.7_
 
-- [~] 9. Implement `exitCourseMode()` và responsive layout
+- [ ] 9. Implement `exitCourseMode()` và responsive layout
   - Implement `exitCourseMode()`: ẩn `#courseStudyLayout`, show `#uploadSection`, đóng SSE nếu đang chạy, reset `activeLesson`
   - Lắng nghe click trên `#exitCourseModeBtn`
   - _Requirements: 6.1, 6.2_
 
-- [~] 10. Tích hợp `CourseStudyComponent` vào `app.js`
+- [ ] 10. Tích hợp `CourseStudyComponent` vào `app.js`
   - Import `CourseStudyComponent` trong `client/src/app.js`
   - Khởi tạo `this.components.courseStudy = new CourseStudyComponent()` trong `initComponents()`
   - Đảm bảo không xung đột với `setupJobEvents()` đang có
