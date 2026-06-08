@@ -14,5 +14,5 @@ export async function updateApiKeys(keys: KeysUpdateRequest): Promise<void> {
 }
 
 export async function resetTokenStats(): Promise<void> {
-  return apiFetch<void>('/api/token-manager/reset-stats', { method: 'POST' })
+  return apiFetch<void>('/api/token-manager/reset', { method: 'POST' })
 }

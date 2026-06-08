@@ -1,4 +1,4 @@
-import type { TTSEngine } from './index'
+import type { FileSourceType, TTSEngine } from './index'
 
 export type QueueItemStatus = 'pending' | 'processing' | 'completed' | 'failed' | 'cancelled'
 export type QueueItemType = 'upload' | 'drive' | 'course'
@@ -12,6 +12,7 @@ export interface QueueItem {
   message: string
   videoId?: string | null
   srtId?: string | null
+  sourceType?: FileSourceType
   audioOnly: boolean
   ttsEngine: TTSEngine
   ttsVoice: string | null

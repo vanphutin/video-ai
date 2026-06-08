@@ -6,7 +6,7 @@ export function Spinner({ className = '', size = 'md' }: SpinnerProps) {
   return (
     <div
       role="status"
-      aria-label="Đang tải"
+      aria-label="Loading"
       className={`animate-spin rounded-full border-2 ${sizes[size]} ${className}`}
       style={{ borderColor: 'var(--border)', borderTopColor: 'var(--accent)' }}
     />

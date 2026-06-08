@@ -10,14 +10,15 @@ interface ProgressCardProps {
   onDownload: () => void
   onLearn: () => void
   onChangeVoice: () => void
+  onPreview?: () => void
 }
 
 const STATUS_LABEL: Record<JobStatus, string> = {
-  pending: 'Chờ xử lý',
-  processing: 'Đang xử lý',
-  completed: 'Hoàn thành',
-  error: 'Lỗi',
-  cancelled: 'Đã hủy',
+  pending: 'Queued',
+  processing: 'Processing',
+  completed: 'Completed',
+  error: 'Error',
+  cancelled: 'Cancelled',
 }
 
 const STATUS_COLOR: Record<JobStatus, string> = {
@@ -28,29 +29,22 @@ const STATUS_COLOR: Record<JobStatus, string> = {
   cancelled: 'var(--text-muted)',
 }
 
-const BTN = 'rounded-lg px-3 py-1.5 text-xs font-medium transition-colors border'
+const BTN = 'rounded-lg border px-3 py-1.5 text-xs font-medium'
 
-export function ProgressCard({ jobId, percent, message, status, audioOnly, onCancel, onDownload, onLearn, onChangeVoice }: ProgressCardProps) {
+export function ProgressCard({ jobId, percent, message, status, audioOnly, onCancel, onDownload, onLearn, onChangeVoice, onPreview }: ProgressCardProps) {
   const isActive = status === 'pending' || status === 'processing'
   const isCompleted = status === 'completed'
   const isError = status === 'error'
 
   return (
-    <div
-      className="rounded-xl p-4 space-y-3"
-      style={{ background: 'var(--bg-surface)', border: '1px solid var(--border)' }}
-    >
-      {/* Header */}
-      <div className="flex items-center justify-between">
-        <div>
+    <div className="space-y-3 rounded-xl p-4 surface-panel">
+      <div className="flex items-center justify-between gap-3">
+        <div className="min-w-0">
           <p className="text-xs" style={{ color: 'var(--text-muted)' }}>Job ID</p>
-          <p className="font-mono text-xs mt-0.5" style={{ color: 'var(--text-secondary)' }}>{jobId.slice(0, 16)}…</p>
+          <p className="mt-0.5 truncate font-mono text-xs" style={{ color: 'var(--text-secondary)' }}>{jobId.slice(0, 16)}...</p>
         </div>
-        <div className="flex items-center gap-2">
-          <span
-            className="inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold"
-            style={{ color: STATUS_COLOR[status], background: `${STATUS_COLOR[status]}1a` }}
-          >
+        <div className="flex shrink-0 items-center gap-2">
+          <span className="inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold" style={{ color: STATUS_COLOR[status], background: `${STATUS_COLOR[status]}1a` }}>
             {STATUS_LABEL[status]}
           </span>
           {audioOnly && (
@@ -61,53 +55,48 @@ export function ProgressCard({ jobId, percent, message, status, audioOnly, onCan
         </div>
       </div>
 
-      {/* Progress bar */}
       {!isError && status !== 'cancelled' && (
         <div>
-          <div className="flex justify-between text-xs mb-1.5" style={{ color: 'var(--text-muted)' }}>
+          <div className="mb-1.5 flex justify-between text-xs" style={{ color: 'var(--text-muted)' }}>
             <span className="truncate pr-2">{message}</span>
             <span className="shrink-0 font-medium" style={{ color: 'var(--text-primary)' }}>{percent}%</span>
           </div>
-          <div className="h-1.5 w-full rounded-full overflow-hidden" style={{ background: 'var(--bg-elevated)' }}>
-            <div
-              className="h-full rounded-full transition-all duration-500"
-              style={{ width: `${percent}%`, background: STATUS_COLOR[status] }}
-            />
+          <div className="h-1.5 w-full overflow-hidden rounded-full" style={{ background: 'var(--bg-elevated)' }}>
+            <div className="h-full rounded-full transition-all duration-500" style={{ width: `${percent}%`, background: STATUS_COLOR[status] }} />
           </div>
         </div>
       )}
 
-      {/* Error */}
       {isError && (
         <div className="rounded-lg p-3 text-sm" style={{ background: 'var(--red-subtle)', color: 'var(--red)' }}>
           {message}
         </div>
       )}
 
-      {/* Actions */}
       <div className="flex flex-wrap gap-2">
         {isActive && (
-          <button type="button" onClick={onCancel} className={BTN}
-            style={{ color: 'var(--red)', borderColor: 'var(--red)', background: 'var(--red-subtle)' }}>
-            Hủy
+          <button type="button" onClick={onCancel} className={BTN} style={{ color: 'var(--red)', borderColor: 'var(--red)', background: 'var(--red-subtle)' }}>
+            Cancel
           </button>
         )}
         {isCompleted && (
           <>
-            <button type="button" onClick={onDownload} className={BTN}
-              style={{ color: 'var(--green)', borderColor: 'var(--green)', background: 'var(--green-subtle)' }}>
-              Tải xuống
+            <button type="button" onClick={onDownload} className={BTN} style={{ color: 'var(--green)', borderColor: 'var(--green)', background: 'var(--green-subtle)' }}>
+              Download
             </button>
-            <button type="button" onClick={onLearn} className={BTN}
-              style={{ color: 'var(--accent)', borderColor: 'var(--accent)', background: 'var(--accent-subtle)' }}>
-              Học bài
+            <button type="button" onClick={onLearn} className={BTN} style={{ color: 'var(--accent)', borderColor: 'var(--accent)', background: 'var(--accent-subtle)' }}>
+              Learn
             </button>
           </>
         )}
         {(isCompleted || isError) && (
-          <button type="button" onClick={onChangeVoice} className={BTN}
-            style={{ color: 'var(--text-secondary)', borderColor: 'var(--border)', background: 'var(--bg-elevated)' }}>
-            Đổi giọng
+          <button type="button" onClick={onChangeVoice} className={BTN} style={{ color: 'var(--text-secondary)', borderColor: 'var(--border)', background: 'var(--bg-elevated)' }}>
+            Change voice
+          </button>
+        )}
+        {onPreview && status !== 'pending' && (
+          <button type="button" onClick={onPreview} className={BTN} style={{ color: 'var(--text-secondary)', borderColor: 'var(--border)', background: 'var(--bg-elevated)' }}>
+            Translation preview
           </button>
         )}
       </div>

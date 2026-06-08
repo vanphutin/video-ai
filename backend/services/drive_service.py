@@ -2,6 +2,7 @@ import os
 import re
 import io
 import json
+import time
 import httpx
 from typing import Dict, List, Any
 from google.auth.transport.requests import Request
@@ -16,6 +17,9 @@ SCOPES = ['https://www.googleapis.com/auth/drive.readonly']
 _BACKEND_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CREDENTIALS_FILE = os.path.join(_BACKEND_DIR, 'credentials.json')
 TOKEN_FILE = os.path.join(_BACKEND_DIR, 'token.json')
+DATA_DIR = os.path.join(_BACKEND_DIR, 'data')
+OAUTH_STATE_FILE = os.path.join(DATA_DIR, 'drive_oauth_state.json')
+OAUTH_STATE_TTL_SECONDS = 600
 
 def extract_file_id(url_or_id: str) -> str:
     if not url_or_id:
@@ -107,6 +111,56 @@ async def download_public_drive_file(file_id: str, destination: str):
 
 class GoogleDriveManager:
     @staticmethod
+    def _load_oauth_states() -> Dict[str, Dict[str, Any]]:
+        os.makedirs(DATA_DIR, exist_ok=True)
+        if not os.path.exists(OAUTH_STATE_FILE):
+            return {}
+        try:
+            with open(OAUTH_STATE_FILE, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            return data if isinstance(data, dict) else {}
+        except Exception as e:
+            print(f"[DRIVE SERVICE] Failed to load OAuth state store: {e}")
+            return {}
+
+    @staticmethod
+    def _save_oauth_states(states: Dict[str, Dict[str, Any]]):
+        os.makedirs(DATA_DIR, exist_ok=True)
+        try:
+            with open(OAUTH_STATE_FILE, "w", encoding="utf-8") as f:
+                json.dump(states, f, indent=2)
+        except Exception as e:
+            print(f"[DRIVE SERVICE] Failed to save OAuth state store: {e}")
+
+    @classmethod
+    def _remember_oauth_state(cls, state: str, code_verifier: str):
+        now = time.time()
+        states = {
+            key: value
+            for key, value in cls._load_oauth_states().items()
+            if now - float(value.get("created_at", 0)) < OAUTH_STATE_TTL_SECONDS
+        }
+        states[state] = {
+            "code_verifier": code_verifier,
+            "created_at": now,
+        }
+        cls._save_oauth_states(states)
+
+    @classmethod
+    def _consume_oauth_state(cls, state: str | None) -> str | None:
+        if not state:
+            return None
+        states = cls._load_oauth_states()
+        entry = states.pop(state, None)
+        cls._save_oauth_states(states)
+        if not entry:
+            return None
+        if time.time() - float(entry.get("created_at", 0)) > OAUTH_STATE_TTL_SECONDS:
+            return None
+        verifier = entry.get("code_verifier")
+        return verifier if isinstance(verifier, str) else None
+
+    @staticmethod
     def get_credentials():
         creds = None
         if os.path.exists(TOKEN_FILE):
@@ -149,22 +203,30 @@ class GoogleDriveManager:
             scopes=SCOPES,
             redirect_uri=redirect_uri
         )
-        auth_url, _ = flow.authorization_url(
+        auth_url, state = flow.authorization_url(
             access_type='offline',
             include_granted_scopes='true',
             prompt='consent'
         )
+        if flow.code_verifier:
+            cls._remember_oauth_state(state, flow.code_verifier)
         return auth_url
 
     @classmethod
-    def save_token(cls, redirect_uri: str, code: str):
+    def save_token(cls, redirect_uri: str, code: str, state: str | None = None):
         if not os.path.exists(CREDENTIALS_FILE):
             raise FileNotFoundError(f"Missing {CREDENTIALS_FILE} in backend folder.")
+
+        code_verifier = cls._consume_oauth_state(state)
+        if not code_verifier:
+            raise ValueError("OAuth session expired or missing PKCE verifier. Please start Google Drive connection again.")
         
         flow = Flow.from_client_secrets_file(
             CREDENTIALS_FILE,
             scopes=SCOPES,
-            redirect_uri=redirect_uri
+            redirect_uri=redirect_uri,
+            state=state,
+            code_verifier=code_verifier,
         )
         flow.fetch_token(code=code)
         creds = flow.credentials

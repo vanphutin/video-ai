@@ -4,6 +4,7 @@ __pycache__/
 *.pyd
 .Python
 env/
+data/
 venv/
 .env
 temp/

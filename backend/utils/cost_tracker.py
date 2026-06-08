@@ -50,8 +50,9 @@ def save_custom_keys(keys: Dict[str, str]):
     """Save custom API Keys"""
     ensure_data_dir()
     filtered = {
-        k: v.strip() for k, v in keys.items() 
-        if k in ("OPENAI_API_KEY", "GROQ_API_KEY", "GEMINI_API_KEY")
+        k: str(v).strip() for k, v in keys.items()
+        if k in ("OPENAI_API_KEY", "OPENAI_ADMIN_KEY", "GROQ_API_KEY", "GEMINI_API_KEY")
+        and str(v).strip()
     }
     try:
         with open(KEYS_FILE, "w", encoding="utf-8") as f:
@@ -59,6 +60,8 @@ def save_custom_keys(keys: Dict[str, str]):
         
         # Apply immediately to environment variables
         for k, v in filtered.items():
+            if not v:
+                continue
             os.environ[k] = v
             # Also sync settings instance if imported
             try:
@@ -73,13 +76,77 @@ def init_custom_keys():
     """Load custom keys and apply them to environment variables and settings on startup"""
     keys = load_custom_keys()
     for k, v in keys.items():
-        if v is not None:
-            os.environ[k] = v
+        value = str(v).strip() if v is not None else ""
+        if value:
+            os.environ[k] = value
             try:
                 from config.settings import settings
-                setattr(settings, k, v)
+                setattr(settings, k, value)
             except ImportError:
                 pass
+
+def _empty_usage_bucket() -> Dict[str, Any]:
+    return {
+        "calls": 0,
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "total_tokens": 0,
+        "cost_usd": 0.0,
+        "cost_vnd": 0.0,
+    }
+
+def _add_to_usage_bucket(bucket: Dict[str, Any], prompt_tokens: int, completion_tokens: int, cost_usd: float, cost_vnd: float, calls: int = 1):
+    bucket["calls"] = int(bucket.get("calls", 0)) + calls
+    bucket["prompt_tokens"] = int(bucket.get("prompt_tokens", 0)) + prompt_tokens
+    bucket["completion_tokens"] = int(bucket.get("completion_tokens", 0)) + completion_tokens
+    bucket["total_tokens"] = int(bucket.get("total_tokens", 0)) + prompt_tokens + completion_tokens
+    bucket["cost_usd"] = float(bucket.get("cost_usd", 0.0)) + cost_usd
+    bucket["cost_vnd"] = float(bucket.get("cost_vnd", 0.0)) + cost_vnd
+
+def _backfill_breakdowns_from_logs(stats: Dict[str, Any]):
+    """Build provider/model breakdowns for older usage files that only had rolling logs."""
+    if stats.get("provider_stats"):
+        return
+
+    provider_stats: Dict[str, Dict[str, Any]] = {}
+    model_stats: Dict[str, Dict[str, Any]] = {}
+    logged_prompt = 0
+    logged_completion = 0
+    logged_cost_usd = 0.0
+    logged_cost_vnd = 0.0
+
+    for log in stats.get("logs", []):
+        provider = str(log.get("provider") or "other").lower()
+        model = str(log.get("model") or "unknown")
+        prompt = int(log.get("prompt_tokens", 0) or 0)
+        completion = int(log.get("completion_tokens", 0) or 0)
+        cost_usd = float(log.get("cost_usd", 0.0) or 0.0)
+        cost_vnd = float(log.get("cost_vnd", 0.0) or 0.0)
+        _add_to_usage_bucket(provider_stats.setdefault(provider, _empty_usage_bucket()), prompt, completion, cost_usd, cost_vnd)
+        _add_to_usage_bucket(model_stats.setdefault(model, _empty_usage_bucket()), prompt, completion, cost_usd, cost_vnd)
+        logged_prompt += prompt
+        logged_completion += completion
+        logged_cost_usd += cost_usd
+        logged_cost_vnd += cost_vnd
+
+    legacy_prompt = max(0, int(stats.get("total_prompt_tokens", 0) or 0) - logged_prompt)
+    legacy_completion = max(0, int(stats.get("total_completion_tokens", 0) or 0) - logged_completion)
+    legacy_cost_usd = max(0.0, float(stats.get("total_cost_usd", 0.0) or 0.0) - logged_cost_usd)
+    legacy_cost_vnd = max(0.0, float(stats.get("total_cost_vnd", 0.0) or 0.0) - logged_cost_vnd)
+
+    if legacy_prompt or legacy_completion or legacy_cost_usd:
+        _add_to_usage_bucket(
+            provider_stats.setdefault("legacy_unclassified", _empty_usage_bucket()),
+            legacy_prompt,
+            legacy_completion,
+            legacy_cost_usd,
+            legacy_cost_vnd,
+            calls=0,
+        )
+        stats["breakdown_is_partial"] = True
+
+    stats["provider_stats"] = provider_stats
+    stats["model_stats"] = model_stats
 
 def get_stats() -> Dict[str, Any]:
     """Read usage statistics"""
@@ -90,6 +157,10 @@ def get_stats() -> Dict[str, Any]:
         "total_tokens": 0,
         "total_cost_usd": 0.0,
         "total_cost_vnd": 0.0,
+        "provider_stats": {},
+        "model_stats": {},
+        "monthly_stats": {},
+        "breakdown_is_partial": False,
         "logs": []
     }
     if not USAGE_FILE.exists():
@@ -101,6 +172,7 @@ def get_stats() -> Dict[str, Any]:
             for k, v in defaults.items():
                 if k not in data:
                     data[k] = v
+            _backfill_breakdowns_from_logs(data)
             return data
     except Exception as e:
         print(f"[COST TRACKER] Error reading usage statistics: {e}")
@@ -115,6 +187,10 @@ def reset_stats():
         "total_tokens": 0,
         "total_cost_usd": 0.0,
         "total_cost_vnd": 0.0,
+        "provider_stats": {},
+        "model_stats": {},
+        "monthly_stats": {},
+        "breakdown_is_partial": False,
         "logs": []
     }
     try:
@@ -146,12 +222,50 @@ def track_usage(provider: str, model: str, prompt_tokens: int, completion_tokens
     # Load current stats
     stats = get_stats()
     
+    provider_key = (provider or "other").lower()
+    model_key = model or "unknown"
+    now = datetime.now()
+    month_key = now.strftime("%Y-%m")
+    total_units = prompt_tokens + completion_tokens
+
     # Update total counters
     stats["total_prompt_tokens"] += prompt_tokens
     stats["total_completion_tokens"] += completion_tokens
     stats["total_tokens"] = stats["total_prompt_tokens"] + stats["total_completion_tokens"]
     stats["total_cost_usd"] += cost_usd
     stats["total_cost_vnd"] += cost_vnd
+
+    def bump(bucket: Dict[str, Any]):
+        bucket["calls"] = int(bucket.get("calls", 0)) + 1
+        bucket["prompt_tokens"] = int(bucket.get("prompt_tokens", 0)) + prompt_tokens
+        bucket["completion_tokens"] = int(bucket.get("completion_tokens", 0)) + completion_tokens
+        bucket["total_tokens"] = int(bucket.get("total_tokens", 0)) + total_units
+        bucket["cost_usd"] = float(bucket.get("cost_usd", 0.0)) + cost_usd
+        bucket["cost_vnd"] = float(bucket.get("cost_vnd", 0.0)) + cost_vnd
+
+    provider_stats = stats.setdefault("provider_stats", {})
+    bump(provider_stats.setdefault(provider_key, {}))
+
+    model_stats = stats.setdefault("model_stats", {})
+    bump(model_stats.setdefault(model_key, {}))
+
+    monthly_stats = stats.setdefault("monthly_stats", {})
+    month_stats = monthly_stats.setdefault(month_key, {
+        "total_prompt_tokens": 0,
+        "total_completion_tokens": 0,
+        "total_tokens": 0,
+        "total_cost_usd": 0.0,
+        "total_cost_vnd": 0.0,
+        "provider_stats": {},
+        "model_stats": {},
+    })
+    month_stats["total_prompt_tokens"] = int(month_stats.get("total_prompt_tokens", 0)) + prompt_tokens
+    month_stats["total_completion_tokens"] = int(month_stats.get("total_completion_tokens", 0)) + completion_tokens
+    month_stats["total_tokens"] = int(month_stats.get("total_tokens", 0)) + total_units
+    month_stats["total_cost_usd"] = float(month_stats.get("total_cost_usd", 0.0)) + cost_usd
+    month_stats["total_cost_vnd"] = float(month_stats.get("total_cost_vnd", 0.0)) + cost_vnd
+    bump(month_stats.setdefault("provider_stats", {}).setdefault(provider_key, {}))
+    bump(month_stats.setdefault("model_stats", {}).setdefault(model_key, {}))
     
     # Resolve feature name from stack trace if not provided
     if not feature_name:
@@ -159,8 +273,8 @@ def track_usage(provider: str, model: str, prompt_tokens: int, completion_tokens
         
     # Append log entry
     log_entry = {
-        "timestamp": datetime.now().isoformat(),
-        "provider": provider,
+        "timestamp": now.isoformat(),
+        "provider": provider_key,
         "model": model,
         "feature": feature_name,
         "prompt_tokens": prompt_tokens,

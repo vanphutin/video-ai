@@ -4,6 +4,7 @@ import type {
   JobHistoryRow,
   ChangeVoiceRequest,
   KVStore,
+  TranslationPreviewResponse,
 } from '../types'
 
 export function createSSEConnection(jobId: string): EventSource {
@@ -45,15 +46,19 @@ export async function changeVoice(
   })
 }
 
+export async function getTranslationPreview(jobId: string): Promise<TranslationPreviewResponse> {
+  return apiFetch<TranslationPreviewResponse>('/api/jobs/' + jobId + '/translation-preview')
+}
+
 export async function getKV(): Promise<KVStore> {
   return apiFetch<KVStore>('/api/kv')
 }
 
 export async function setKV(key: string, value: string): Promise<void> {
-  return apiFetch<void>('/api/kv/' + key, {
+  return apiFetch<void>('/api/kv', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ value }),
+    body: JSON.stringify({ key, value }),
   })
 }
 

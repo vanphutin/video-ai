@@ -1,5 +1,5 @@
 import type { TTSEngine } from '../types'
-import { TTS_VOICES, ENGINE_LABELS } from '../utils/voices'
+import { TTS_VOICES, ENGINE_LABELS, ENGINE_ORDER } from '../utils/voices'
 
 interface TTSVoiceSelectorProps {
   engine: TTSEngine
@@ -8,8 +8,6 @@ interface TTSVoiceSelectorProps {
   onVoiceChange: (voice: string | null) => void
   disabled?: boolean
 }
-
-const ENGINE_OPTIONS: TTSEngine[] = ['edge', 'openai', 'azure']
 
 export function TTSVoiceSelector({
   engine,
@@ -28,7 +26,7 @@ export function TTSVoiceSelector({
   }
 
   const selectCls = [
-    'block w-full rounded-md px-3 py-2 text-sm transition-colors',
+    'block w-full rounded-md px-3 py-2 text-sm',
     'border focus:outline-none focus:ring-1',
     disabled ? 'cursor-not-allowed opacity-50' : '',
   ].join(' ')
@@ -43,16 +41,10 @@ export function TTSVoiceSelector({
     <div className="flex gap-3">
       <div className="flex-1">
         <label className="mb-1 block text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
-          TTS Engine
+          TTS engine
         </label>
-        <select
-          value={engine}
-          onChange={handleEngineChange}
-          disabled={disabled}
-          className={selectCls}
-          style={selectStyle}
-        >
-          {ENGINE_OPTIONS.map((eng) => (
+        <select value={engine} onChange={handleEngineChange} disabled={disabled} className={selectCls} style={selectStyle}>
+          {ENGINE_ORDER.map((eng) => (
             <option key={eng} value={eng}>{ENGINE_LABELS[eng]}</option>
           ))}
         </select>
@@ -60,16 +52,10 @@ export function TTSVoiceSelector({
 
       <div className="flex-1">
         <label className="mb-1 block text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
-          Giọng đọc
+          Voice
         </label>
-        <select
-          value={voice ?? ''}
-          onChange={(e) => onVoiceChange(e.target.value || null)}
-          disabled={disabled}
-          className={selectCls}
-          style={selectStyle}
-        >
-          <option value="">Chọn giọng...</option>
+        <select value={voice ?? ''} onChange={(e) => onVoiceChange(e.target.value || null)} disabled={disabled} className={selectCls} style={selectStyle}>
+          <option value="">Select voice...</option>
           {voices.map((v) => (
             <option key={v.value} value={v.value}>{v.label}</option>
           ))}

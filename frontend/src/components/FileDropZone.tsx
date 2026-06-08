@@ -12,7 +12,7 @@ interface FileDropZoneProps {
   maxSizeMB?: number
 }
 
-const MAX_VIDEO_SIZE_BYTES = 2 * 1024 * 1024 * 1024 // 2 GB
+const MAX_VIDEO_SIZE_BYTES = 2 * 1024 * 1024 * 1024
 
 function isAccepted(file: File, accept: string[]): boolean {
   return accept.some((p) => {
@@ -29,12 +29,12 @@ export function FileDropZone({ accept, label, file, onFile, onClear, disabled = 
   function handle(f: File) {
     if (disabled) return
     if (!isAccepted(f, accept)) {
-      toast.error(`Tệp không hợp lệ. Chấp nhận: ${accept.join(', ')}`)
+      toast.error(`Unsupported file. Accepted: ${accept.join(', ')}`)
       return
     }
     const maxBytes = maxSizeMB ? maxSizeMB * 1024 * 1024 : MAX_VIDEO_SIZE_BYTES
     if (f.size > maxBytes) {
-      toast.error(`Tệp quá lớn. Tối đa ${formatFileSize(maxBytes)}`)
+      toast.error(`File is too large. Maximum size is ${formatFileSize(maxBytes)}`)
       return
     }
     onFile(f)
@@ -45,12 +45,13 @@ export function FileDropZone({ accept, label, file, onFile, onClear, disabled = 
 
   return (
     <div
-      className="relative rounded-xl border-2 border-dashed p-5 transition-colors"
+      className="relative rounded-xl border-2 border-dashed p-5"
       style={{
         borderColor,
         background: bgColor,
         cursor: disabled ? 'not-allowed' : file ? 'default' : 'pointer',
         opacity: disabled ? 0.5 : 1,
+        boxShadow: dragging ? 'var(--ring)' : 'none',
       }}
       onDragEnter={(e) => { if (disabled) return; e.preventDefault(); setDragging(true) }}
       onDragLeave={(e) => { e.preventDefault(); setDragging(false) }}
@@ -76,7 +77,7 @@ export function FileDropZone({ accept, label, file, onFile, onClear, disabled = 
 
       {dragging && (
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center rounded-xl" style={{ background: 'var(--accent-subtle)' }}>
-          <p className="text-sm font-semibold" style={{ color: 'var(--accent)' }}>Thả tệp vào đây</p>
+          <p className="text-sm font-semibold" style={{ color: 'var(--accent)' }}>Drop file here</p>
         </div>
       )}
 
@@ -84,14 +85,14 @@ export function FileDropZone({ accept, label, file, onFile, onClear, disabled = 
         <div className="flex items-center justify-between gap-3">
           <div className="min-w-0">
             <p className="truncate text-sm font-medium" style={{ color: 'var(--text-primary)' }}>{file.name}</p>
-            <p className="text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>{formatFileSize(file.size)}</p>
+            <p className="mt-0.5 text-xs" style={{ color: 'var(--text-muted)' }}>{formatFileSize(file.size)}</p>
           </div>
           <button
             type="button"
             onClick={(e) => { e.stopPropagation(); onClear() }}
-            className="shrink-0 rounded-full p-1.5 transition-colors"
+            className="shrink-0 rounded-full p-1.5"
             style={{ color: 'var(--text-muted)', background: 'var(--bg-elevated)' }}
-            aria-label="Xóa tệp"
+            aria-label="Remove file"
           >
             <svg className="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
@@ -100,10 +101,10 @@ export function FileDropZone({ accept, label, file, onFile, onClear, disabled = 
         </div>
       ) : (
         <div className="text-center">
-          <div className="text-3xl mb-2">📁</div>
+          <div className="mb-2 text-3xl">+</div>
           <p className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>{label}</p>
-          <p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>Kéo thả hoặc nhấn để chọn</p>
-          <p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>{accept.join(', ')}</p>
+          <p className="mt-1 text-xs" style={{ color: 'var(--text-muted)' }}>Drag and drop, or click to browse</p>
+          <p className="mt-1 text-xs" style={{ color: 'var(--text-muted)' }}>{accept.join(', ')}</p>
         </div>
       )}
     </div>

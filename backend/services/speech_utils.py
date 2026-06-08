@@ -1,5 +1,16 @@
 import re
 
+TECH_TERM_LANG = "en-US"
+TECH_TERM_PATTERN = re.compile(
+    r"("
+    r"\b[A-Za-z][A-Za-z0-9_-]*(?:\.[A-Za-z0-9_-]+)+\b"
+    r"|\b(?:API|CLI|CPU|CSS|DNS|DOM|EC2|EKS|GPU|HTML|HTTP|HTTPS|IAM|ID|IP|JSON|SDK|SQL|SSH|SSL|TLS|TS|URL|URI|UUID|VPC|YAML)\b"
+    r"|\b(?:AWS|Azure|Docker|Dockerfile|Kubernetes|Terraform|TypeScript|JavaScript|Node\.js|React)\b"
+    r"|\b(?:backend|frontend|server|database|endpoint|provider|module|image|container|repository|registry|package|component|function|class|hook|variable|instance|cluster|bucket|subnet)\b"
+    r")",
+    re.IGNORECASE,
+)
+
 def normalize_spoken_vi(text: str) -> str:
     if not text:
         return text
@@ -60,10 +71,30 @@ def inject_ssml_pauses(text: str) -> str:
     # Dấu phẩy, dấu chấm phẩy → nghỉ nhẹ
     text = re.sub(r'([,;])\s*(?!<break)', f'\\1<break time="{comma_ms}ms"/> ', text)
 
-    # Dấu chấm, dấu hỏi, dấu chấm than → nghỉ dài
-    text = re.sub(r'([.?!])\s*(?!<break)', f'\\1<break time="{period_ms}ms"/> ', text)
+    # Dấu hỏi, dấu chấm than → nghỉ dài
+    text = re.sub(r'([?!])\s*(?!<break)', f'\\1<break time="{period_ms}ms"/> ', text)
+
+    # Dấu chấm câu → nghỉ dài, nhưng không ngắt file/code token như server.ts, package.json, Node.js.
+    text = re.sub(r'\.(?![A-Za-z0-9_-])\s*(?!<break)', f'.<break time="{period_ms}ms"/> ', text)
 
     return text
+
+
+def wrap_english_technical_terms_for_ssml(text: str) -> str:
+    """Wrap code/file/IT tokens so Vietnamese voices pronounce them with English phonetics."""
+    if not text:
+        return text
+
+    import os
+    if os.getenv("TTS_ENGLISH_TERM_LANG_TAGS", "true").lower() == "false":
+        return text
+
+    def wrap_segment(segment: str) -> str:
+        return TECH_TERM_PATTERN.sub(lambda match: f'<lang xml:lang="{TECH_TERM_LANG}">{match.group(0)}</lang>', segment)
+
+    # Preserve existing SSML tags such as <break .../>.
+    parts = re.split(r"(<[^>]+>)", text)
+    return "".join(part if part.startswith("<") and part.endswith(">") else wrap_segment(part) for part in parts)
 
 
 def format_edge_rate(rate_str: str) -> str:

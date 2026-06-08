@@ -34,6 +34,17 @@ export interface ChangeVoiceRequest {
   tts_voice: string | null
 }
 
+export interface TranslationPreviewItem {
+  index: number
+  source: string
+  output: string
+}
+
+export interface TranslationPreviewResponse {
+  metadata: Record<string, unknown>
+  preview: TranslationPreviewItem[]
+}
+
 // --- Drive ---
 
 export interface DriveFileInfo {
@@ -76,6 +87,7 @@ export interface ChapterInfo {
   chapter_name: string
   lesson_count: number
   lessons: LessonInfo[]
+  lessons_loaded?: boolean
 }
 
 export interface ScanCourseResponse {
@@ -115,11 +127,16 @@ export interface EvaluateRequest {
 }
 
 export interface EvaluateResponse {
-  correct: boolean
+  correct?: boolean
+  passed?: boolean
+  score?: number
   feedback: string
+  mentor_tip?: string
 }
 
 export interface LabStep {
+  title?: string
+  learning_objective?: string
   instruction: string
   expected_answer: string
   hint: string
@@ -127,20 +144,33 @@ export interface LabStep {
 }
 
 export interface LabData {
-  scenario_title: string
-  scenario_description: string
+  title?: string
+  scenario?: string
+  scenario_title?: string
+  scenario_description?: string
+  metadata?: {
+    prompt_version?: string
+    job_ids?: string[]
+    lesson_titles?: string[]
+    detected_topic?: string
+    [key: string]: unknown
+  }
   steps: LabStep[]
 }
 
 export interface LabEvaluateRequest {
-  step_instruction: string
+  instruction: string
   expected_answer: string
   user_input: string
+  alternative_approaches?: string[]
+  attempt_count?: number
 }
 
 export interface LabHintRequest {
-  step_instruction: string
-  current_hint_level: number
+  instruction: string
+  expected_answer: string
+  hint: string
+  attempt_count?: number
 }
 
 // --- Token Manager ---
@@ -154,6 +184,7 @@ export interface TokenStatsResponse {
   stats: Record<string, unknown>
   keys_status: {
     OPENAI_API_KEY: KeysStatus
+    OPENAI_ADMIN_KEY?: KeysStatus
     GROQ_API_KEY: KeysStatus
     GEMINI_API_KEY: KeysStatus
   }
@@ -161,6 +192,7 @@ export interface TokenStatsResponse {
 
 export interface KeysUpdateRequest {
   OPENAI_API_KEY?: string
+  OPENAI_ADMIN_KEY?: string
   GROQ_API_KEY?: string
   GEMINI_API_KEY?: string
 }

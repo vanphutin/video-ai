@@ -3,6 +3,7 @@ import asyncio
 from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
 import re
+import html
 
 from fastapi import APIRouter, BackgroundTasks, Form
 from fastapi.responses import JSONResponse, HTMLResponse
@@ -40,7 +41,10 @@ async def drive_auth_url():
     """Get Google OAuth authorization URL"""
     try:
         auth_url = GoogleDriveManager.get_auth_url(settings.DRIVE_AUTH_REDIRECT_URI)
-        return {"auth_url": auth_url}
+        return JSONResponse(
+            {"auth_url": auth_url},
+            headers={"Cache-Control": "no-store, max-age=0"},
+        )
     except FileNotFoundError as e:
         logger.error(f"Auth URL error: {e}")
         raise GoogleDriveException(str(e))
@@ -49,12 +53,89 @@ async def drive_auth_url():
         raise GoogleDriveException(f"OAuth initialization error: {str(e)}")
 
 
+def drive_callback_page(title: str, heading: str, message: str, color: str = "#22c55e") -> str:
+    """Render a small self-contained OAuth callback page."""
+    safe_title = html.escape(title)
+    safe_heading = html.escape(heading)
+    safe_message = html.escape(message)
+    safe_color = html.escape(color)
+    return f"""
+    <html>
+        <head>
+            <title>{safe_title}</title>
+            <style>
+                body {{
+                    font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+                    background: #090b10;
+                    color: #f4f7fb;
+                    display: flex;
+                    align-items: center;
+                    justify-content: center;
+                    min-height: 100vh;
+                    margin: 0;
+                }}
+                .card {{
+                    width: min(480px, calc(100vw - 32px));
+                    background: #151924;
+                    border: 1px solid #2b3245;
+                    padding: 32px;
+                    border-radius: 14px;
+                    box-shadow: 0 22px 70px rgba(0, 0, 0, 0.38);
+                    text-align: center;
+                }}
+                h1 {{ color: {safe_color}; margin: 0 0 12px; font-size: 24px; }}
+                p {{ color: #97a3b6; line-height: 1.6; margin: 0 0 24px; }}
+                .btn {{
+                    display: inline-flex;
+                    align-items: center;
+                    justify-content: center;
+                    background: #6d6ff5;
+                    color: white;
+                    padding: 11px 18px;
+                    border-radius: 9px;
+                    text-decoration: none;
+                    font-weight: 700;
+                }}
+            </style>
+        </head>
+        <body>
+            <div class="card">
+                <h1>{safe_heading}</h1>
+                <p>{safe_message}</p>
+                <a href="javascript:window.close()" class="btn">Close tab</a>
+            </div>
+        </body>
+    </html>
+    """
+
+
 @router.get("/callback", response_class=HTMLResponse, name="OAuth Callback")
-async def drive_callback(code: str, state: str = None):
+async def drive_callback(code: str | None = None, state: str = None, error: str | None = None):
     """Google OAuth callback handler"""
+    if error:
+        return drive_callback_page(
+            "VidLearn AI - Google Drive Connection Failed",
+            "Google Drive connection failed",
+            f"Google returned an OAuth error: {error}. Close this tab and try connecting Google Drive again from the app.",
+            "#ef4444",
+        )
+
+    if not code:
+        return drive_callback_page(
+            "VidLearn AI - Google Drive Connection Failed",
+            "Missing authorization code",
+            "Google did not return an authorization code. Close this tab and start the Google Drive connection again from the app.",
+            "#ef4444",
+        )
+
     try:
-        GoogleDriveManager.save_token(settings.DRIVE_AUTH_REDIRECT_URI, code)
+        GoogleDriveManager.save_token(settings.DRIVE_AUTH_REDIRECT_URI, code, state)
         logger.info("Google Drive authentication successful")
+        return drive_callback_page(
+            "VidLearn AI - Google Drive Connected",
+            "Google Drive connected",
+            "VidLearn AI is connected to your Google Drive account. Close this tab and return to the app.",
+        )
         
         return """
         <html>
@@ -101,6 +182,36 @@ async def drive_callback(code: str, state: str = None):
         """
     except Exception as e:
         logger.error(f"OAuth callback error: {e}", exc_info=True)
+        error_text = str(e)
+        if "invalid_grant" in error_text.lower() and GoogleDriveManager.is_authenticated():
+            return drive_callback_page(
+                "VidLearn AI - Google Drive Connected",
+                "Google Drive already connected",
+                "This authorization code was already used, but your Drive token is available. Close this tab and return to the app.",
+            )
+
+        if "invalid_grant" in error_text.lower():
+            return drive_callback_page(
+                "VidLearn AI - Google Drive Connection Failed",
+                "Google Drive sign-in expired",
+                "Google rejected this authorization code because it expired or was already used. Close this tab, return to VidLearn AI, and click Connect Google Drive again.",
+                "#ef4444",
+            )
+
+        if "pkce verifier" in error_text.lower() or "oauth session expired" in error_text.lower():
+            return drive_callback_page(
+                "VidLearn AI - Google Drive Connection Failed",
+                "Google Drive sign-in session expired",
+                "The login session expired before Google returned the authorization code. Close this tab, return to VidLearn AI, and click Connect Google Drive again.",
+                "#ef4444",
+            )
+
+        return drive_callback_page(
+            "VidLearn AI - Google Drive Connection Failed",
+            "Google Drive connection failed",
+            f"{error_text}. Close this tab and try connecting Google Drive again from the app.",
+            "#ef4444",
+        )
         return f"""
         <html>
             <head><title>Error Connecting</title></head>
@@ -120,7 +231,36 @@ async def drive_logout():
     return {"status": "success"}
 
 
-def get_srt_duration_millis(creds, file_id: str) -> int:
+def parse_srt_duration_millis(srt_text: str) -> int | None:
+    """Return the latest subtitle end timestamp in milliseconds."""
+    matches = re.findall(
+        r'(\d{1,2}):(\d{2}):(\d{2})[,\.](\d{1,3})\s*-->\s*(\d{1,2}):(\d{2}):(\d{2})[,\.](\d{1,3})',
+        srt_text,
+    )
+    if not matches:
+        return None
+
+    max_duration = 0
+    for match in matches:
+        h, m, s, ms = match[4:8]
+        ms_padded = str(ms).ljust(3, "0")[:3]
+        end_ms = ((int(h) * 3600 + int(m) * 60 + int(s)) * 1000) + int(ms_padded)
+        max_duration = max(max_duration, end_ms)
+
+    return max_duration or None
+
+
+def decode_srt_bytes(content: bytes) -> str:
+    """Decode SRT bytes from common encodings used by downloaded subtitles."""
+    for encoding in ("utf-8-sig", "utf-8", "utf-16", "cp1258", "latin-1"):
+        try:
+            return content.decode(encoding)
+        except UnicodeDecodeError:
+            continue
+    return content.decode("utf-8", errors="ignore")
+
+
+def get_srt_duration_millis(creds, file_id: str) -> int | None:
     """Extract duration from SRT file via Google Drive"""
     from google.auth.transport.requests import AuthorizedSession
     try:
@@ -129,16 +269,7 @@ def get_srt_duration_millis(creds, file_id: str) -> int:
         response = authed_session.get(url, timeout=10)
         
         if response.status_code == 200:
-            srt_text = response.text
-            matches = re.findall(
-                r'(\d{2}):(\d{2}):(\d{2})[,\.](\d{3})\s*-->\s*(\d{2}):(\d{2}):(\d{2})[,\.](\d{3})',
-                srt_text
-            )
-            if matches:
-                last_match = matches[-1]
-                h, m, s, ms = map(int, last_match[4:8])
-                duration_ms = ((h * 3600 + m * 60 + s) * 1000) + ms
-                return duration_ms
+            return parse_srt_duration_millis(decode_srt_bytes(response.content))
     except Exception as e:
         logger.error(f"Failed to get SRT duration for {file_id}: {e}")
     return None
@@ -211,10 +342,8 @@ async def drive_list(folder_id: str = "root"):
 def resolve_folder_files(folder_id: str) -> tuple:
     """Extract first video and SRT from a Google Drive folder"""
     files = GoogleDriveManager.list_files(folder_id)
-    video_id = None
-    srt_id = None
-    video_name = None
-    srt_name = None
+    videos = []
+    srts = []
     
     for f in files:
         mime = f.get("mimeType", "")
@@ -222,15 +351,25 @@ def resolve_folder_files(folder_id: str) -> tuple:
         name_lower = name.lower()
         
         if mime.startswith("video/") or name_lower.endswith((".mp4", ".mkv", ".mov", ".avi")):
-            if not video_id:
-                video_id = f["id"]
-                video_name = name
+            videos.append(f)
         elif name_lower.endswith(".srt") or mime == "application/x-subrip":
-            if not srt_id:
-                srt_id = f["id"]
-                srt_name = name
+            srts.append(f)
+
+    video = videos[0] if videos else None
+    if video:
+        matched_srt = find_matching_srt(video.get("name", ""), srts)
+    else:
+        matched_srt = next(
+            (srt for srt in srts if any(suffix in srt.get("name", "").lower() for suffix in VIETNAMESE_SRT_SUFFIXES)),
+            srts[0] if srts else None,
+        )
     
-    return video_id, srt_id, video_name, srt_name
+    return (
+        _resolve_id(video) if video else None,
+        _resolve_id(matched_srt) if matched_srt else None,
+        video.get("name") if video else None,
+        matched_srt.get("name") if matched_srt else None,
+    )
 
 
 VIDEO_EXTENSIONS = {".mp4", ".mkv", ".mov", ".avi"}
@@ -303,8 +442,20 @@ def scan_single_chapter(chapter_folder: dict) -> ChapterInfo | None:
         video_name = video.get("name", "")
         matched_srt = find_matching_srt(video_name, srts)
 
-        # Duration: prefer video metadata, skip falling back to SRT parse to avoid network overhead
         duration_ms = _extract_duration_ms(video)
+        if duration_ms is None:
+            try:
+                duration_ms = _extract_duration_ms(GoogleDriveManager.get_file_metadata(video_id))
+            except Exception as e:
+                logger.debug(f"[scan_single_chapter] Video metadata duration lookup failed for '{video_name}': {e}")
+        if duration_ms is None and matched_srt:
+            try:
+                if creds is None:
+                    creds = GoogleDriveManager.get_credentials()
+                if creds:
+                    duration_ms = get_srt_duration_millis(creds, _resolve_id(matched_srt))
+            except Exception as e:
+                logger.debug(f"[scan_single_chapter] SRT duration fallback failed for '{video_name}': {e}")
 
         lessons.append(LessonInfo(
             video_id=video_id,
@@ -319,6 +470,18 @@ def scan_single_chapter(chapter_folder: dict) -> ChapterInfo | None:
         chapter_name=chapter_name,
         lesson_count=len(lessons),
         lessons=lessons,
+        lessons_loaded=True,
+    )
+
+
+def chapter_shell(chapter_folder: dict) -> ChapterInfo:
+    """Return chapter metadata without scanning videos inside it."""
+    return ChapterInfo(
+        chapter_id=_resolve_id(chapter_folder),
+        chapter_name=chapter_folder.get("name", ""),
+        lesson_count=0,
+        lessons=[],
+        lessons_loaded=False,
     )
 
 
@@ -327,6 +490,7 @@ async def scan_course(
     folder_id: str,
     offset: int = 0,
     limit: int = 1,
+    include_lessons: bool = True,
 ):
     """
     Return paginated chapter structure for a parent Google Drive folder.
@@ -361,14 +525,15 @@ async def scan_course(
     # Step 3: Slice — only scan the requested page
     page_folders = all_chapter_folders[offset: offset + limit]
 
-    # Step 4: Concurrent scan of each chapter in the slice
-    chapter_results = await asyncio.gather(*[
-        asyncio.to_thread(scan_single_chapter, folder)
-        for folder in page_folders
-    ])
-
-    # Filter out None (chapters with no videos)
-    chapters = [c for c in chapter_results if c is not None]
+    if include_lessons:
+        # Step 4: Concurrent scan of each chapter in the slice
+        chapter_results = await asyncio.gather(*[
+            asyncio.to_thread(scan_single_chapter, folder)
+            for folder in page_folders
+        ])
+        chapters = [c for c in chapter_results if c is not None]
+    else:
+        chapters = [chapter_shell(folder) for folder in page_folders]
 
     actual_count = len(page_folders)
     next_offset = offset + actual_count
@@ -385,6 +550,35 @@ async def scan_course(
         has_more=has_more,
         next_offset=next_offset,
     )
+
+
+@router.get("/chapter-lessons", response_model=ChapterInfo, name="Scan Chapter Lessons")
+async def scan_chapter_lessons(
+    chapter_id: str,
+    chapter_name: str = "",
+):
+    """Scan one chapter folder and return its lessons."""
+    if not GoogleDriveManager.is_authenticated():
+        from fastapi import HTTPException
+        raise HTTPException(status_code=403, detail="User is not authenticated with Google Drive")
+
+    chapter = await asyncio.to_thread(
+        scan_single_chapter,
+        {
+            "id": chapter_id,
+            "name": chapter_name,
+            "mimeType": "application/vnd.google-apps.folder",
+        },
+    )
+    if chapter is None:
+        return ChapterInfo(
+            chapter_id=chapter_id,
+            chapter_name=chapter_name,
+            lesson_count=0,
+            lessons=[],
+            lessons_loaded=True,
+        )
+    return chapter
 
 
 async def process_drive_job(

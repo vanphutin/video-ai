@@ -28,13 +28,37 @@ from config.enums import JobStatus
 from services.base import BaseService
 from services.srt_parser import parse_srt
 from services.audio_builder import group_subtitles, build_smooth_audio
-from services.ai_rewriter import rewrite_subtitles
-from services.tts_engine import generate_speech
+from services.ai_rewriter import PROMPT_VERSION, rewrite_subtitles
+from services.tts_engine import detect_language, generate_speech
 from services.video_merger import merge_audio_video_async
 from utils.progress import ProgressManager
 from utils.cache import TTSCache
 from utils.validators import is_vietnamese_srt
 from utils.logger import logger
+
+
+def _extract_translated_subtitles(payload):
+    """Support both legacy list cache and new metadata-wrapped cache."""
+    if isinstance(payload, dict):
+        subtitles = payload.get("subtitles")
+        metadata = payload.get("metadata", {})
+        return subtitles if isinstance(subtitles, list) else None, metadata if isinstance(metadata, dict) else {}
+    if isinstance(payload, list):
+        return payload, {}
+    return None, {}
+
+
+def _looks_vietnamese_subtitles(subtitles, limit: int = 10) -> bool:
+    sample = " ".join([str(sub.get("text", "")) for sub in subtitles[:limit]])
+    if not sample.strip():
+        return False
+    return detect_language(sample) == "vi"
+
+
+def _source_srt_is_vietnamese(srt_path: str, subtitles) -> bool:
+    if is_vietnamese_srt(srt_path):
+        return True
+    return _looks_vietnamese_subtitles(subtitles, limit=15)
 
 
 class ProcessingPipeline(BaseService):
@@ -72,7 +96,11 @@ class ProcessingPipeline(BaseService):
         tts_cache: TTSCache,
         audio_only: bool = False,
         tts_engine: str = "edge",
-        tts_voice: Optional[str] = None
+        tts_voice: Optional[str] = None,
+        allow_tts_fallback: bool = True,
+        force_tts_regenerate: bool = False,
+        reuse_completed_result: bool = True,
+        strict_tts_errors: bool = False,
     ):
         """
         Execute full processing pipeline.
@@ -99,7 +127,7 @@ class ProcessingPipeline(BaseService):
             logger.warning(f"[PIPELINE] Failed to compute idempotency key: {hash_err}")
 
         # Step 0.5: Try to reuse previous completed job results to save costs
-        if srt_hash:
+        if srt_hash and reuse_completed_result:
             try:
                 from core.database import get_db_connection
                 import shutil
@@ -122,6 +150,34 @@ class ProcessingPipeline(BaseService):
                     past_target_file = past_job_dir / target_file_name
                     
                     if past_target_file.exists():
+                        can_reuse_past_job = True
+                        if not is_vietnamese_srt(srt_path):
+                            past_translated_path = past_job_dir / "subtitles_translated.json"
+                            can_reuse_past_job = False
+                            if past_translated_path.exists():
+                                try:
+                                    with open(past_translated_path, "r", encoding="utf-8") as f:
+                                        past_payload = json.load(f)
+                                    past_translated, past_metadata = _extract_translated_subtitles(past_payload)
+                                    can_reuse_past_job = (
+                                        bool(past_translated)
+                                        and past_metadata.get("prompt_version") == PROMPT_VERSION
+                                        and _looks_vietnamese_subtitles(past_translated)
+                                    )
+                                except Exception as validate_err:
+                                    logger.warning(
+                                        f"[PIPELINE] Could not validate past job {past_job_id} translation cache: {validate_err}"
+                                    )
+
+                        if not can_reuse_past_job:
+                            logger.warning(
+                                f"[PIPELINE] Skipping past job reuse for {past_job_id}; "
+                                "translated subtitles are missing or do not look Vietnamese."
+                            )
+                            past_job = None
+                            past_target_file = None
+
+                    if past_target_file and past_target_file.exists():
                         logger.info(f"[PIPELINE] Found matching completed past job {past_job_id}. Reusing its results for job {job_id}.")
                         
                         # Copy files from old job directory to new job directory
@@ -172,36 +228,71 @@ class ProcessingPipeline(BaseService):
      
                 # Step 2: Rewrite subtitles with AI (or load cached translation)
                 rewritten = None
+                translation_metadata = {}
+                source_is_vietnamese = _source_srt_is_vietnamese(srt_path, subtitles)
                 job_dir = TEMP_DIR / job_id
                 translated_path = job_dir / "subtitles_translated.json"
                 if translated_path.exists():
                     try:
                         with open(translated_path, "r", encoding="utf-8") as f:
-                            rewritten = json.load(f)
-                        logger.info(f"[PIPELINE] Reusing cached translated subtitles from {translated_path}")
+                            payload = json.load(f)
+                        rewritten, translation_metadata = _extract_translated_subtitles(payload)
+                        if not source_is_vietnamese:
+                            if translation_metadata.get("prompt_version") != PROMPT_VERSION:
+                                logger.warning(
+                                    f"[PIPELINE] Ignoring cached translated subtitles for job {job_id} "
+                                    f"because prompt_version is not {PROMPT_VERSION}."
+                                )
+                                rewritten = None
+                            elif not rewritten or not _looks_vietnamese_subtitles(rewritten):
+                                logger.warning(
+                                    f"[PIPELINE] Ignoring cached translated subtitles for job {job_id} "
+                                    "because they still look like source English."
+                                )
+                                rewritten = None
+                        if rewritten is not None:
+                            logger.info(f"[PIPELINE] Reusing cached translated subtitles from {translated_path}")
                     except Exception as load_err:
                         logger.warning(f"[PIPELINE] Failed to load cached translated subtitles: {load_err}")
                 
                 if rewritten is None:
-                    is_vietnamese = is_vietnamese_srt(srt_path)
-                    if is_vietnamese:
+                    if source_is_vietnamese:
                         await progress_manager.update(job_id, PROGRESS_REWRITE_AI, MSG_VIETNAMESE_DETECTED)
                         rewritten = subtitles
                         logger.info(f"Vietnamese subtitles detected for job {job_id} - skipping rewrite")
                     else:
                         await progress_manager.update(job_id, PROGRESS_REWRITE_AI, MSG_REWRITE_AI)
                         try:
-                            rewritten = await rewrite_subtitles(subtitles, progress_manager, job_id)
+                            rewritten_result = await rewrite_subtitles(subtitles, progress_manager, job_id)
+                            if isinstance(rewritten_result, tuple):
+                                rewritten, translation_metadata = rewritten_result
+                            else:
+                                rewritten = rewritten_result
+                                translation_metadata = {}
                             logger.info(f"Subtitles rewritten for job {job_id}")
                         except Exception as e:
                             logger.error(f"AI rewrite failed for job {job_id}: {e}")
-                            rewritten = subtitles
+                            raise RuntimeError(
+                                "AI translation failed, so the job was stopped before TTS to avoid generating English audio."
+                            ) from e
+
+                        if not _looks_vietnamese_subtitles(rewritten):
+                            raise RuntimeError(
+                                "AI translation output still looks like English; stopped before TTS to avoid wrong audio."
+                            )
                         
                         # Save translated subtitles to disk for subsequent voice changes
                         try:
                             job_dir.mkdir(exist_ok=True)
+                            translation_payload = {
+                                "metadata": {
+                                    **translation_metadata,
+                                    "validated": True,
+                                },
+                                "subtitles": rewritten,
+                            }
                             with open(translated_path, "w", encoding="utf-8") as f:
-                                json.dump(rewritten, f, ensure_ascii=False, indent=2)
+                                json.dump(translation_payload, f, ensure_ascii=False, indent=2)
                             logger.info(f"[PIPELINE] Saved translated subtitles cache to {translated_path}")
                         except Exception as save_err:
                             logger.warning(f"[PIPELINE] Failed to save translated subtitles cache: {save_err}")
@@ -220,8 +311,19 @@ class ProcessingPipeline(BaseService):
      
                 async def tts_task(sub):
                     async with semaphore:
+                        status_data = progress_manager.get_status(job_id)
+                        if status_data and status_data.get("status") == JobStatus.CANCELLED.value:
+                            raise asyncio.CancelledError()
+
                         try:
-                            audio = await generate_speech(sub["text"], tts_cache, tts_engine, tts_voice)
+                            audio = await generate_speech(
+                                sub["text"],
+                                tts_cache,
+                                tts_engine,
+                                tts_voice,
+                                allow_fallback=allow_tts_fallback,
+                                force_regenerate=force_tts_regenerate,
+                            )
                             return {
                                 "audio": audio,
                                 "start_ms": sub["start_ms"],
@@ -229,6 +331,8 @@ class ProcessingPipeline(BaseService):
                             }
                         except Exception as tts_err:
                             logger.error(f"TTS generation failed for segment index {sub.get('index')}: {tts_err}")
+                            if strict_tts_errors:
+                                raise
                             # Fallback: create silent audio segment for the duration of the subtitle
                             duration_ms = max(50, int(sub["end_ms"]) - int(sub["start_ms"]))
                             from pydub import AudioSegment
@@ -239,28 +343,40 @@ class ProcessingPipeline(BaseService):
                                 "end_ms": sub["end_ms"]
                             }
     
-                tasks = [tts_task(sub) for sub in rewritten]
+                tasks = [asyncio.create_task(tts_task(sub)) for sub in rewritten]
                 audio_segments = []
                 completed = 0
                 total = len(tasks)
-    
-                for coro in asyncio.as_completed(tasks):
-                    # Check cancellation
-                    status_data = progress_manager.get_status(job_id)
-                    if status_data and status_data.get("status") == JobStatus.CANCELLED.value:
-                        logger.info(f"Job {job_id} cancelled by user during TTS generation")
-                        return
-    
-                    segment = await coro
-                    audio_segments.append(segment)
-                    completed += 1
-                    
-                    progress = PROGRESS_TTS_START + int((completed / total) * (PROGRESS_TTS_END - PROGRESS_TTS_START))
-                    await progress_manager.update(
-                        job_id,
-                        progress,
-                        MSG_TTS_PROGRESS.format(completed, total)
-                    )
+
+                try:
+                    for coro in asyncio.as_completed(tasks):
+                        # Check cancellation before waiting for the next completed segment.
+                        status_data = progress_manager.get_status(job_id)
+                        if status_data and status_data.get("status") == JobStatus.CANCELLED.value:
+                            logger.info(f"Job {job_id} cancelled by user during TTS generation")
+                            for task in tasks:
+                                if not task.done():
+                                    task.cancel()
+                            await asyncio.gather(*tasks, return_exceptions=True)
+                            return
+
+                        segment = await coro
+                        audio_segments.append(segment)
+                        completed += 1
+
+                        progress = PROGRESS_TTS_START + int((completed / total) * (PROGRESS_TTS_END - PROGRESS_TTS_START))
+                        await progress_manager.update(
+                            job_id,
+                            progress,
+                            MSG_TTS_PROGRESS.format(completed, total)
+                        )
+                except asyncio.CancelledError:
+                    logger.info(f"Job {job_id} cancellation requested; cancelling pending TTS segment tasks")
+                    for task in tasks:
+                        if not task.done():
+                            task.cancel()
+                    await asyncio.gather(*tasks, return_exceptions=True)
+                    raise
     
                 logger.info(f"TTS generation completed for job {job_id}: {len(audio_segments)} segments")
     

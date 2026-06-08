@@ -78,6 +78,7 @@ class ChapterInfo(BaseModel):
     chapter_name: str
     lesson_count: int
     lessons: List[LessonInfo]
+    lessons_loaded: bool = True
 
 
 class ScanCourseResponse(BaseModel):

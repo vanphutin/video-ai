@@ -4,6 +4,7 @@ import os
 import json
 import re
 import asyncio
+import hashlib
 from pathlib import Path
 from typing import Dict, Any, List, Optional
 
@@ -33,6 +34,54 @@ DIFFICULTY_CONFIG = {
         "num_questions_multiplier": 1.0,
     },
 }
+
+LAB_PROMPT_VERSION = "scenario_lab_v2_lesson_grounded"
+OFF_TOPIC_TECH_KEYWORDS = {
+    "docker": ["docker", "container", "dockerfile", "compose"],
+    "kubernetes": ["kubernetes", "kubectl", "pod", "helm", "eks"],
+    "terraform": ["terraform", "provider", "tfstate", "hcl"],
+    "aws": ["aws", "ec2", "s3", "iam", "vpc"],
+    "nestjs": ["nest", "nestjs", "controller", "provider", "module", "decorator"],
+}
+
+
+def build_lab_cache_key(job_ids: List[str]) -> str:
+    """Build a cache key that changes when prompt/version/source SRT changes."""
+    parts = [LAB_PROMPT_VERSION, *sorted(job_ids)]
+    for job_id in sorted(job_ids):
+        try:
+            meta = _load_job_meta(job_id)
+            srt_path = meta.get("srt_path")
+            parts.append(str(meta.get("video_filename") or ""))
+            parts.append(str(meta.get("srt_filename") or ""))
+            if srt_path and Path(srt_path).exists():
+                digest = hashlib.md5(Path(srt_path).read_bytes()).hexdigest()
+                parts.append(digest)
+        except Exception:
+            parts.append(f"{job_id}:missing-meta")
+    return hashlib.md5("|".join(parts).encode("utf-8")).hexdigest()
+
+
+def _detect_lesson_topic(text: str, title: str = "") -> str:
+    combined = f"{title}\n{text}".lower()
+    scores = {
+        topic: sum(1 for keyword in keywords if keyword in combined)
+        for topic, keywords in OFF_TOPIC_TECH_KEYWORDS.items()
+    }
+    topic, score = max(scores.items(), key=lambda item: item[1])
+    return topic if score > 0 else "general"
+
+
+def _find_off_topic_terms(lab_data: Dict[str, Any], source_text: str, title: str) -> List[str]:
+    source_lower = f"{title}\n{source_text}".lower()
+    lab_lower = json.dumps(lab_data, ensure_ascii=False).lower()
+    off_topic = []
+    for topic, keywords in OFF_TOPIC_TECH_KEYWORDS.items():
+        source_has_topic = any(keyword in source_lower for keyword in keywords)
+        lab_has_topic = any(keyword in lab_lower for keyword in keywords)
+        if lab_has_topic and not source_has_topic:
+            off_topic.append(topic)
+    return off_topic
 
 
 # ─── LLM Helper ────────────────────────────────────────────────────────────────
@@ -340,33 +389,50 @@ Trả về duy nhất JSON hợp lệ.
 
 async def generate_scenario_lab(job_ids: List[str]) -> Dict[str, Any]:
     """Generates a cohesive multi-step scenario lab with open-ended solutions"""
-    # Load transcripts from all jobs to combine knowledge
     combined_transcripts = []
+    lesson_titles = []
     for jid in job_ids:
         try:
             meta = _load_job_meta(jid)
             srt_path = meta.get("srt_path")
+            title = meta.get("video_filename") or meta.get("srt_filename") or jid
+            lesson_titles.append(title)
             if srt_path and Path(srt_path).exists():
                 text = _extract_plain_text_from_srt(srt_path)
-                combined_transcripts.append(f"Lesson {jid} transcript snippet:\n{text[:2000]}")
+                combined_transcripts.append(f"Lesson title: {title}\nJob ID: {jid}\nTranscript:\n{text[:8000]}")
         except Exception:
             pass
 
     combined_text = "\n\n".join(combined_transcripts)
+    title_text = " | ".join(lesson_titles)
+    lesson_topic = _detect_lesson_topic(combined_text, title_text)
+    source_lower = f"{title_text}\n{combined_text}".lower()
+    absent_topics = [
+        topic for topic, keywords in OFF_TOPIC_TECH_KEYWORDS.items()
+        if topic != lesson_topic and not any(keyword in source_lower for keyword in keywords)
+    ]
+    absent_topics_text = ", ".join(absent_topics) if absent_topics else "none"
 
     prompt = f"""
-Bạn là một DevOps Engineer và Sysadmin kỳ cựu với 15 năm kinh nghiệm. Hãy thiết kế một LAB THỰC HÀNH TỔNG HỢP dạng kịch bản thực tế (Case Study) dựa trên các kiến thức từ các bài giảng đã học dưới đây.
+Bạn là một mentor lập trình/IT. Hãy thiết kế một LAB THỰC HÀNH bám sát 100% nội dung bài học hiện tại.
+
+LESSON TITLES:
+{title_text}
+
+DETECTED MAIN TOPIC: {lesson_topic}
 
 📌 YÊU CẦU QUAN TRỌNG:
-- Kịch bản phải mang tính THỰC TẾ DOANH NGHIỆP (giả lập tình huống công việc thật).
+- Kịch bản phải dựa trực tiếp vào transcript bên dưới, không dùng kiến thức từ bài khác.
+- Nếu bài học là NestJS/Nest, lab phải xoay quanh NestJS module, controller, provider, decorator, dependency injection, service, route hoặc cấu trúc project liên quan.
+- KHÔNG đưa Docker/Kubernetes/Terraform/AWS vào lab nếu transcript không nhắc tới chúng.
+- Các topic không xuất hiện trong transcript/title: {absent_topics_text}. Không được dùng các topic này trong title, scenario, instruction, expected_answer hoặc hint.
+- Kịch bản phải mang tính thực tế, nhưng vẫn đúng chủ đề bài học.
 - Mỗi bước phải có NHIỀU CÁCH GIẢI QUYẾT hợp lệ (không chỉ 1 đáp án cứng).
 - Bước sau KẾ THỪA kết quả bước trước, tạo thành luồng công việc liên mạch.
 
-Bối cảnh ví dụ: "Bạn là DevOps tại một startup fintech, hệ thống thanh toán bị sập lúc 2h sáng..." hoặc "Bạn vừa nhận dự án deploy ứng dụng microservices lên production..."
-
 YÊU CẦU CHI TIẾT:
 1. Thiết kế từ 3 đến 5 bước (Steps) thực hành liên tiếp tùy theo độ phức tạp của kiến thức.
-2. Mỗi bước yêu cầu người dùng gõ lệnh hoặc cấu hình để giải quyết một nhiệm vụ nhỏ.
+2. Mỗi bước yêu cầu người dùng gõ lệnh, viết code ngắn, tạo file, sửa class/module/controller/service, hoặc cấu hình đúng với nội dung transcript.
 3. Mỗi bước phải có:
    - Mục tiêu học tập rõ ràng (learning_objective)
    - Đáp án tham khảo chính (expected_answer) 
@@ -402,7 +468,27 @@ TÀI LIỆU BÀI GIẢNG ĐỂ DỰA VÀO:
 Trả về duy nhất JSON hợp lệ.
 """
 
-    return await _call_llm_json(prompt, max_tokens=4000)
+    last_error = None
+    for attempt in range(2):
+        lab_data = await _call_llm_json(prompt, max_tokens=4000)
+        lab_data["metadata"] = {
+            "prompt_version": LAB_PROMPT_VERSION,
+            "job_ids": job_ids,
+            "lesson_titles": lesson_titles,
+            "detected_topic": lesson_topic,
+        }
+        off_topic = _find_off_topic_terms(lab_data, combined_text, title_text)
+        if not off_topic:
+            return lab_data
+
+        last_error = f"Generated lab is off-topic: {', '.join(off_topic)}"
+        prompt += f"""
+
+LẦN TRƯỚC OUTPUT BỊ SAI VÌ LẠC CHỦ ĐỀ: {', '.join(off_topic)}.
+Hãy tạo lại lab, tuyệt đối không dùng các chủ đề đó nếu transcript không nhắc đến.
+"""
+
+    raise ValueError(last_error or "Generated lab is not grounded in the lesson transcript")
 
 
 # ─── Lab Step Evaluation (Enhanced AI Mentor) ──────────────────────────────────

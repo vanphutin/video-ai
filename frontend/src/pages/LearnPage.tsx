@@ -20,12 +20,12 @@ export function LearnPage() {
   }
 
   useEffect(() => {
-    load()
+    void Promise.resolve().then(load)
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [jobId])
 
   if (!jobId) {
-    return <p className="text-sm text-gray-500">Invalid job ID.</p>
+    return <p className="text-sm" style={{ color: 'var(--text-muted)' }}>Invalid job ID.</p>
   }
 
   const isLoading = loading[jobId] && !content[jobId]
@@ -33,8 +33,8 @@ export function LearnPage() {
   return (
     <div className="mx-auto max-w-3xl space-y-6">
       <div>
-        <h1 className="text-2xl font-semibold text-gray-900">Learning Hub</h1>
-        <p className="mt-1 font-mono text-xs text-gray-400">{jobId}</p>
+        <h1 className="text-2xl font-semibold" style={{ color: 'var(--text-primary)' }}>Learning Hub</h1>
+        <p className="mt-1 font-mono text-xs" style={{ color: 'var(--text-muted)' }}>{jobId}</p>
       </div>
 
       {isLoading && (
@@ -44,12 +44,13 @@ export function LearnPage() {
       )}
 
       {error && !isLoading && (
-        <div className="rounded-lg border border-red-200 bg-red-50 p-4">
-          <p className="text-sm text-red-700">{error}</p>
+        <div className="rounded-lg p-4" style={{ background: 'var(--red-subtle)', border: '1px solid var(--red)' }}>
+          <p className="text-sm" style={{ color: 'var(--red)' }}>{error}</p>
           <button
             type="button"
             onClick={load}
-            className="mt-3 rounded-md bg-red-600 px-4 py-2 text-sm font-medium text-white hover:bg-red-700"
+            className="mt-3 rounded-md px-4 py-2 text-sm font-medium text-white"
+            style={{ background: 'var(--red)' }}
           >
             Try again
           </button>

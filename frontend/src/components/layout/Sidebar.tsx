@@ -30,7 +30,11 @@ export function Sidebar() {
       {/* Desktop sidebar */}
       <nav
         className="hidden sm:flex sm:flex-col sm:w-16 sm:fixed sm:inset-y-0 sm:left-0 sm:pt-16 sm:z-40 border-r"
-        style={{ background: 'var(--bg-surface)', borderColor: 'var(--border)' }}
+        style={{
+          background: 'color-mix(in srgb, var(--bg-surface) 92%, transparent)',
+          borderColor: 'var(--border)',
+          backdropFilter: 'blur(14px)',
+        }}
         aria-label="Main navigation"
       >
         <ul className="flex flex-col items-center gap-1 px-2 py-4">
@@ -47,6 +51,7 @@ export function Sidebar() {
                   style={{
                     background: isActive ? 'var(--accent-subtle)' : 'transparent',
                     color: isActive ? 'var(--accent)' : 'var(--text-muted)',
+                    boxShadow: isActive ? 'inset 3px 0 0 var(--accent)' : 'none',
                   }}
                   aria-current={isActive ? 'page' : undefined}
                   onMouseEnter={(e) => {
@@ -74,7 +79,11 @@ export function Sidebar() {
       {/* Mobile bottom tab bar */}
       <nav
         className="fixed bottom-0 left-0 right-0 z-40 border-t sm:hidden"
-        style={{ background: 'var(--bg-surface)', borderColor: 'var(--border)' }}
+        style={{
+          background: 'color-mix(in srgb, var(--bg-surface) 94%, transparent)',
+          borderColor: 'var(--border)',
+          backdropFilter: 'blur(14px)',
+        }}
         aria-label="Main navigation"
       >
         <ul className="flex items-center justify-around px-2 py-2">

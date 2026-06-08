@@ -1,6 +1,6 @@
 /**
  * Format a duration in milliseconds to "mm:ss" string.
- * e.g. 0 → "00:00", 61000 → "01:01", 3661000 → "61:01"
+ * e.g. 0 -> "00:00", 61000 -> "01:01", 3661000 -> "61:01"
  */
 export function formatDuration(ms: number): string {
   const totalSeconds = Math.floor(ms / 1000)
@@ -11,7 +11,7 @@ export function formatDuration(ms: number): string {
 
 /**
  * Format a file size in bytes to a human-readable string.
- * e.g. 500 → "500 B", 1200000 → "1.2 MB"
+ * e.g. 500 -> "500 B", 1200000 -> "1.2 MB"
  */
 export function formatFileSize(bytes: number): string {
   if (bytes < 1024) {
@@ -30,7 +30,7 @@ export function formatFileSize(bytes: number): string {
 
 /**
  * Format an ISO date string (or any Date-parseable string) to a human-readable date.
- * e.g. "2024-01-15T10:30:00Z" → "Jan 15, 2024"
+ * e.g. "2024-01-15T10:30:00Z" -> "Jan 15, 2024"
  */
 export function formatDate(dateStr: string): string {
   const date = new Date(dateStr)

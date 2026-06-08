@@ -1,6 +1,5 @@
 """Learning router"""
 import json
-import hashlib
 from pathlib import Path
 from typing import List, Optional
 from fastapi import APIRouter, HTTPException, Query
@@ -18,6 +17,8 @@ from services.learning_modules_ai import (
     generate_scenario_lab,
     evaluate_lab_response,
     get_lab_hint_progressive,
+    build_lab_cache_key,
+    LAB_PROMPT_VERSION,
 )
 from utils.progress import progress_manager
 from utils.logger import logger
@@ -151,17 +152,17 @@ async def generate_lab(req: LabGenerateRequest):
         if not req.job_ids:
             raise HTTPException(status_code=400, detail="job_ids list cannot be empty")
 
-        # Create a stable hash of sorted job IDs to use as key
-        sorted_ids = sorted(req.job_ids)
-        ids_hash = hashlib.md5(",".join(sorted_ids).encode("utf-8")).hexdigest()
+        cache_key = build_lab_cache_key(req.job_ids)
 
         labs_dir = TEMP_DIR / "labs"
         labs_dir.mkdir(exist_ok=True)
-        lab_path = labs_dir / f"{ids_hash}.json"
+        lab_path = labs_dir / f"{cache_key}.json"
 
         if lab_path.exists():
             with open(lab_path, "r", encoding="utf-8") as f:
-                return json.load(f)
+                cached = json.load(f)
+            if cached.get("metadata", {}).get("prompt_version") == LAB_PROMPT_VERSION:
+                return cached
 
         lab_data = await generate_scenario_lab(req.job_ids)
         with open(lab_path, "w", encoding="utf-8") as f:

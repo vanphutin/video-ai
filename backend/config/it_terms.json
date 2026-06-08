@@ -180,6 +180,53 @@
         "fedora",
         "centos"
       ]
+    },
+    "k8s": {
+      "mapping": {
+        "hệ thống quản lý tài nguyên": "resource management system",
+        "mạng ba tầng": "three tier network",
+        "máy chủ bastion": "bastion host",
+        "nhóm nút": "node groups",
+        "triển khai": "deployment",
+        "dịch vụ": "service",
+        "lưu trữ từ xa": "remote storage",
+        "hệ thống tệp linh hoạt": "elastic file system",
+        "cân bằng tải": "load balancer",
+        "tên miền bên ngoài": "external dns"
+      },
+      "preserve": [
+        "kubernetes",
+        "application load balancer",
+        "network load balancer",
+        "ebs",
+        "elastic block store",
+        "wcc",
+        "ingress",
+        "csa",
+        "terraform",
+        "nws",
+        "ifc"
+      ]
+    },
+    "javascript": {
+      "mapping": {
+        "tập tin": "file",
+        "thư mục": "folder",
+        "kịch bản": "script",
+        "chế độ phát triển": "development mode",
+        "công cụ dòng lệnh": "command line tool",
+        "lỗi": "error",
+        "vấn đề": "issue",
+        "định dạng": "formatting"
+      },
+      "preserve": [
+        "typescript",
+        "eslint",
+        "vue",
+        "npm",
+        "package.json",
+        "rxjs"
+      ]
     }
   }
 }

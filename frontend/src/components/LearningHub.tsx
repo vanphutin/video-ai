@@ -1,31 +1,38 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import toast from 'react-hot-toast'
 import { SummaryTab } from './learning/SummaryTab'
 import { QuizTab } from './learning/QuizTab'
 import { PracticeTab } from './learning/PracticeTab'
 import { LabTab } from './learning/LabTab'
+import { useLearnStore } from '../stores/learnStore'
 
-type LearningTab = 'summary' | 'quiz' | 'practice' | 'lab'
+export type LearningTab = 'summary' | 'quiz' | 'practice' | 'lab'
 
 const TABS: { id: LearningTab; label: string }[] = [
-  { id: 'summary', label: '📋 Tóm tắt' },
-  { id: 'quiz', label: '🧠 Quiz' },
-  { id: 'practice', label: '💻 Thực hành' },
-  { id: 'lab', label: '🔬 Lab' },
+  { id: 'summary', label: 'Summary' },
+  { id: 'quiz', label: 'Quiz' },
+  { id: 'practice', label: 'Practice' },
+  { id: 'lab', label: 'Lab' },
 ]
 
-interface LearningHubProps { jobId: string }
+interface LearningHubProps {
+  jobId: string
+  initialTab?: LearningTab
+}
 
-export function LearningHub({ jobId }: LearningHubProps) {
-  const [active, setActive] = useState<LearningTab>('summary')
+export function LearningHub({ jobId, initialTab = 'summary' }: LearningHubProps) {
+  const [active, setActive] = useState<LearningTab>(initialTab)
+  const { content, loading, loadContent } = useLearnStore()
+
+  useEffect(() => {
+    if (!content[jobId] && !loading[jobId]) {
+      loadContent(jobId).catch(() => toast.error('Could not load learning content'))
+    }
+  }, [jobId, content, loading, loadContent])
 
   return (
     <div className="space-y-4">
-      {/* Tab bar */}
-      <div
-        role="tablist"
-        className="flex rounded-xl p-1 gap-1"
-        style={{ background: 'var(--bg-elevated)', border: '1px solid var(--border)' }}
-      >
+      <div role="tablist" className="flex gap-1 rounded-xl p-1" style={{ background: 'var(--bg-elevated)', border: '1px solid var(--border)' }}>
         {TABS.map((tab) => (
           <button
             key={tab.id}
@@ -35,7 +42,7 @@ export function LearningHub({ jobId }: LearningHubProps) {
             id={`tab-${tab.id}`}
             type="button"
             onClick={() => setActive(tab.id)}
-            className="flex-1 rounded-lg py-2 text-sm font-medium transition-all"
+            className="flex-1 rounded-lg py-2 text-sm font-medium"
             style={{
               background: active === tab.id ? 'var(--bg-surface)' : 'transparent',
               color: active === tab.id ? 'var(--text-primary)' : 'var(--text-muted)',
@@ -47,7 +54,6 @@ export function LearningHub({ jobId }: LearningHubProps) {
         ))}
       </div>
 
-      {/* Tab panels */}
       <div role="tabpanel" id={`panel-${active}`} aria-labelledby={`tab-${active}`}>
         {active === 'summary' && <SummaryTab jobId={jobId} />}
         {active === 'quiz' && <QuizTab jobId={jobId} />}

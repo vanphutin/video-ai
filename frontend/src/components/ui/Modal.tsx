@@ -33,7 +33,7 @@ export function Modal({ open, onClose, title, children, size = 'md', closeOnBack
   return ReactDOM.createPortal(
     <div
       className="fixed inset-0 z-50 flex items-center justify-center p-4"
-      style={{ background: 'rgba(0,0,0,0.7)' }}
+      style={{ background: 'rgba(2,4,10,0.76)', backdropFilter: 'blur(8px)' }}
       onClick={(e) => { if (closeOnBackdrop && e.target === e.currentTarget) onClose() }}
     >
       <div
@@ -42,29 +42,24 @@ export function Modal({ open, onClose, title, children, size = 'md', closeOnBack
         aria-modal="true"
         aria-labelledby={titleId}
         className={`relative w-full ${sizeMap[size] ?? 'max-w-md'} rounded-xl shadow-2xl`}
-        style={{ background: 'var(--bg-surface)', border: '1px solid var(--border)' }}
+        style={{ background: 'var(--bg-surface)', border: '1px solid var(--border)', boxShadow: 'var(--shadow-lift)' }}
       >
-        {/* Header */}
-        <div
-          className="flex items-center justify-between px-6 py-4 border-b"
-          style={{ borderColor: 'var(--border)' }}
-        >
+        <div className="flex items-center justify-between border-b px-6 py-4" style={{ borderColor: 'var(--border)' }}>
           <h2 id={titleId} className="text-base font-semibold" style={{ color: 'var(--text-primary)' }}>
             {title}
           </h2>
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg p-1.5 transition-colors"
+            className="rounded-lg p-1.5"
             style={{ color: 'var(--text-muted)' }}
-            aria-label="Đóng"
+            aria-label="Close"
           >
             <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
             </svg>
           </button>
         </div>
-        {/* Body */}
         <div className="px-6 py-4">{children}</div>
       </div>
     </div>,

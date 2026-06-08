@@ -19,6 +19,8 @@ import {
   getLabHint as apiGetLabHint,
 } from '../api/learn'
 
+const LAB_PROMPT_VERSION = 'scenario_lab_v2_lesson_grounded'
+
 interface LearnState {
   content: Record<string, LearningContent>
   quiz: Record<string, QuizQuestion[]>
@@ -95,7 +97,8 @@ export const useLearnStore = create<LearnState>((set, get) => ({
 
   async generateLab(jobIds) {
     const key = jobIds.slice().sort().join(',')
-    if (get().lab[key]) return
+    const existingLab = get().lab[key]
+    if (existingLab?.metadata?.prompt_version === LAB_PROMPT_VERSION) return
     set((state) => ({ loading: { ...state.loading, [key]: true } }))
     try {
       const lab = await apiGenerateLab(jobIds)

@@ -1,4 +1,23 @@
 /**
+ * Extract a Google Drive file ID from a URL or return the raw ID.
+ */
+export function extractDriveFileId(url: string): string {
+  if (!url) return ''
+  if (!/[/.]/.test(url) && url.length > 15) return url
+  const patterns = [
+    /\/file\/d\/([a-zA-Z0-9_-]+)/,
+    /\/d\/([a-zA-Z0-9_-]+)/,
+    /\/folders\/([a-zA-Z0-9_-]+)/,
+    /[?&]id=([a-zA-Z0-9_-]+)/,
+  ]
+  for (const p of patterns) {
+    const m = url.match(p)
+    if (m) return m[1]
+  }
+  return url
+}
+
+/**
  * Returns true if the MIME type is a video type (starts with "video/").
  */
 export function isVideoMimeType(mimeType: string): boolean {
@@ -8,7 +27,7 @@ export function isVideoMimeType(mimeType: string): boolean {
 /**
  * Validates the upload form inputs.
  * Returns an array of error strings (empty array means valid).
- * Never throws — safe to call with any combination of inputs.
+ * Never throws, so it is safe to call with any combination of inputs.
  */
 export function validateUploadForm(
   video: File | null,
@@ -18,14 +37,12 @@ export function validateUploadForm(
 ): string[] {
   const errors: string[] = []
 
-  // SRT file validation
   if (srt === null) {
     errors.push('SRT file is required')
   } else if (!srt.name.endsWith('.srt')) {
     errors.push('File must be a .srt subtitle file')
   }
 
-  // Video file validation (only required when not audio-only)
   if (!audioOnly) {
     if (video === null) {
       errors.push('Video file is required when not audio-only mode')
@@ -34,7 +51,6 @@ export function validateUploadForm(
     }
   }
 
-  // TTS engine validation
   const validEngines = ['edge', 'openai', 'azure']
   if (!validEngines.includes(ttsEngine)) {
     errors.push('Invalid TTS engine selected')

@@ -160,6 +160,25 @@ async def download_result(job_id: str):
     )
 
 
+@router.get("/jobs/{job_id}/translation-preview", name="Get Translation Preview")
+async def get_translation_preview(job_id: str):
+    """Return the first source/output translation samples for debugging before TTS."""
+    job_dir = TEMP_DIR / job_id
+    preview_path = job_dir / "translation_preview.json"
+    if not preview_path.exists():
+        return JSONResponse(
+            status_code=404,
+            content={"error": "Translation preview is not available for this job yet."}
+        )
+
+    try:
+        with open(preview_path, "r", encoding="utf-8") as f:
+            return json.load(f)
+    except Exception as e:
+        logger.error(f"Failed to read translation preview for job {job_id}: {e}")
+        return JSONResponse(status_code=500, content={"error": "Failed to read translation preview"})
+
+
 @router.get("/history", name="Get Job History")
 async def get_history():
     """Get all job histories from SQLite database"""
@@ -261,8 +280,57 @@ async def process_payment(request: PaymentRequest):
 async def delete_job(job_id: str):
     """Delete a job record from SQLite database and its temporary files"""
     from core.database import get_db_connection
+    from services.audio_builder import group_subtitles
+    from services.srt_parser import parse_srt
+    from services.tts_engine import delete_tts_cache_entries
     import shutil
     try:
+        metadata = job_repository.load_metadata(job_id)
+        job_dir = TEMP_DIR / job_id
+        tts_cache_cleanup = {"keys": 0, "files": 0}
+
+        if metadata:
+            tts_texts = []
+            translated_path = job_dir / "subtitles_translated.json"
+            if translated_path.exists():
+                try:
+                    with open(translated_path, "r", encoding="utf-8") as f:
+                        translated_payload = json.load(f)
+                    if isinstance(translated_payload, dict):
+                        translated_subtitles = translated_payload.get("subtitles", [])
+                    else:
+                        translated_subtitles = translated_payload
+                    if not isinstance(translated_subtitles, list):
+                        translated_subtitles = []
+                    tts_texts = [
+                        str(sub.get("text", "")).strip()
+                        for sub in translated_subtitles
+                        if sub.get("text")
+                    ]
+                except Exception as cache_read_err:
+                    logger.warning(f"Failed to read translated subtitles for cache cleanup on job {job_id}: {cache_read_err}")
+
+            if not tts_texts and metadata.srt_path and Path(metadata.srt_path).exists():
+                try:
+                    source_subtitles = group_subtitles(parse_srt(metadata.srt_path), max_words=50)
+                    tts_texts = [
+                        str(sub.get("text", "")).strip()
+                        for sub in source_subtitles
+                        if sub.get("text")
+                    ]
+                except Exception as srt_read_err:
+                    logger.warning(f"Failed to read source subtitles for cache cleanup on job {job_id}: {srt_read_err}")
+
+            if tts_texts:
+                try:
+                    tts_cache_cleanup = delete_tts_cache_entries(
+                        tts_texts,
+                        metadata.tts_engine or "edge",
+                        metadata.tts_voice
+                    )
+                except Exception as cache_delete_err:
+                    logger.warning(f"Failed to delete TTS cache for job {job_id}: {cache_delete_err}")
+
         # Delete from DB
         with get_db_connection() as conn:
             cursor = conn.cursor()
@@ -270,12 +338,18 @@ async def delete_job(job_id: str):
             conn.commit()
             
         # Delete temporary folder
-        job_dir = TEMP_DIR / job_id
         if job_dir.exists():
             shutil.rmtree(job_dir)
             
-        logger.info(f"Deleted job {job_id} and its folder from server")
-        return {"status": "success", "message": "Dự án đã được xóa thành công"}
+        logger.info(
+            f"Deleted job {job_id}, folder, and TTS cache "
+            f"({tts_cache_cleanup['files']} disk files, {tts_cache_cleanup['keys']} RAM keys)"
+        )
+        return {
+            "status": "success",
+            "message": "Dự án đã được xóa thành công",
+            "tts_cache_deleted": tts_cache_cleanup
+        }
     except Exception as e:
         logger.error(f"Failed to delete job {job_id}: {e}")
         return JSONResponse(status_code=500, content={"error": "Lỗi khi xóa dự án"})
@@ -344,6 +418,23 @@ class ChangeVoiceRequest(BaseModel):
     tts_voice: Optional[str] = None
 
 
+def validate_tts_voice(engine: str, voice: Optional[str]) -> Optional[str]:
+    engine = (engine or "").strip().lower()
+    voice = (voice or "").strip() or None
+
+    valid_voices = {
+        "azure": {"vi-VN-NamMinhNeural", "vi-VN-HoaiMyNeural", "en-US-EmmaNeural", "en-US-BrianNeural"},
+        "edge": {"vi-VN-NamMinhNeural", "vi-VN-HoaiMyNeural", "en-US-EmmaNeural", "en-US-BrianNeural"},
+        "openai": {"alloy", "echo", "fable", "onyx", "nova", "shimmer"},
+    }
+
+    if engine not in valid_voices:
+        return f"Unsupported TTS engine: {engine}"
+    if voice and voice not in valid_voices[engine]:
+        return f"Voice '{voice}' is not valid for engine '{engine}'"
+    return None
+
+
 @router.post("/jobs/{job_id}/change-voice", name="Change Voice for Completed Job")
 async def change_voice(job_id: str, request: ChangeVoiceRequest):
     """
@@ -354,6 +445,12 @@ async def change_voice(job_id: str, request: ChangeVoiceRequest):
     from services.pipeline import ProcessingPipeline
     from utils.cache import TTSCache
     import asyncio
+
+    validation_error = validate_tts_voice(request.tts_engine, request.tts_voice)
+    if validation_error:
+        return JSONResponse(status_code=400, content={"error": validation_error})
+    request.tts_engine = request.tts_engine.strip().lower()
+    request.tts_voice = request.tts_voice.strip() if request.tts_voice else None
     
     # 1. Load current metadata
     metadata = job_repository.load_metadata(job_id)
@@ -403,7 +500,11 @@ async def change_voice(job_id: str, request: ChangeVoiceRequest):
             tts_cache=tts_cache,
             audio_only=metadata.audio_only,
             tts_engine=request.tts_engine,
-            tts_voice=request.tts_voice
+            tts_voice=request.tts_voice,
+            allow_tts_fallback=False,
+            force_tts_regenerate=True,
+            reuse_completed_result=False,
+            strict_tts_errors=True,
         )
     )
     progress_manager.register_task(job_id, task)

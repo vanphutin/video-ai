@@ -1,5 +1,5 @@
 import os
-from typing import List, Dict
+from typing import Any, List, Dict
 import asyncio
 import re
 import json
@@ -8,6 +8,89 @@ from utils.llm_client import get_llm_client_and_model
 
 # Path to terms json
 IT_TERMS_PATH = Path(__file__).parent.parent / "config" / "it_terms.json"
+DEFAULT_PRESERVE_TERMS = {
+    "AI",
+    "API",
+    "AMI",
+    "AMI ID",
+    "AWS",
+    "Azure",
+    "Docker",
+    "Dockerfile",
+    "EBS",
+    "EC2",
+    "EKS",
+    "GCP",
+    "IAM",
+    "JSON",
+    "Kubernetes",
+    "S3",
+    "Terraform",
+    "VPC",
+    "YAML",
+    "backend",
+    "block",
+    "bucket",
+    "cluster",
+    "container",
+    "context",
+    "deployment",
+    "endpoint",
+    "image",
+    "ingress",
+    "instance",
+    "module",
+    "node",
+    "pod",
+    "provider",
+    "registry",
+    "repository",
+    "resource",
+    "service",
+    "state",
+    "subnet",
+    "variable",
+    "volume",
+}
+DEFAULT_TERM_MAPPING = {
+    "h\u00ecnh \u1ea3nh": "image",
+    "h\u00ecnh \u1ea3nh docker": "docker image",
+    "v\u00f9ng ch\u1ee9a": "container",
+    "th\u00f9ng ch\u1ee9a": "container",
+    "b\u1ed9 ch\u1ee9a": "container",
+    "nh\u00e0 cung c\u1ea5p": "provider",
+    "kh\u1ed1i": "block",
+    "m\u00e3 \u0111\u1ecbnh danh AMI": "AMI ID",
+    "m\u00e3 AMI": "AMI ID",
+    "m\u00e1y \u1ea3o": "instance",
+    "nh\u00f3m b\u1ea3o m\u1eadt": "security group",
+    "m\u1ea1ng con": "subnet",
+    "c\u00e2n b\u1eb1ng t\u1ea3i": "load balancer",
+    "kho l\u01b0u tr\u1eef": "repository",
+    "s\u1ed5 \u0111\u0103ng k\u00fd": "registry",
+}
+
+PROMPT_VERSION = "en_vi_it_terms_v2"
+TRANSLATION_BATCH_SIZE = 30
+TRANSLATION_PREVIEW_LIMIT = 5
+MAX_TRANSLATION_LENGTH_RATIO = 1.8
+SHORT_ENGLISH_TRANSLATION_FIXES = {
+    "ok": "Rồi.",
+    "okay": "Rồi.",
+    "okay.": "Rồi.",
+    "alright": "Được rồi.",
+    "all right": "Được rồi.",
+    "yes": "Đúng rồi.",
+    "yes.": "Đúng rồi.",
+    "no": "Không.",
+    "no.": "Không.",
+    "thanks": "Cảm ơn.",
+    "thank you": "Cảm ơn.",
+    "welcome back": "Chào mừng bạn quay lại.",
+    "bye": "Tạm biệt.",
+    "bye bye": "Tạm biệt.",
+    "goodbye": "Tạm biệt.",
+}
 
 import tempfile
 
@@ -162,11 +245,13 @@ def auto_replace_it_terms(text: str, mapping: dict = None) -> str:
     """Automatically replace Vietnamese IT terms with English"""
     result = text
     
-    target_mapping = mapping
-    if target_mapping is None:
+    target_mapping = dict(DEFAULT_TERM_MAPPING)
+    if mapping:
+        target_mapping.update(mapping)
+    elif mapping is None:
         # Load general mappings as fallback
         data = load_it_terms_json()
-        target_mapping = data.get("topics", {}).get("general", {}).get("mapping", {})
+        target_mapping.update(data.get("topics", {}).get("general", {}).get("mapping", {}))
         
     if not target_mapping:
         return result
@@ -180,6 +265,137 @@ def auto_replace_it_terms(text: str, mapping: dict = None) -> str:
         result = pattern.sub(eng_term, result)
     
     return result
+
+
+def build_preserve_terms(mapping: dict, preserve_terms: list) -> list[str]:
+    """Build the IT term list that must survive EN->VI translation unchanged."""
+    terms = set(DEFAULT_PRESERVE_TERMS)
+    terms.update(str(term).strip() for term in preserve_terms if str(term).strip())
+    terms.update(str(term).strip() for term in mapping.values() if str(term).strip())
+
+    # Keep longest first so "AMI ID" is protected before "AMI".
+    return sorted(terms, key=len, reverse=True)
+
+
+def protect_it_terms(text: str, preserve_terms: list[str], placeholder_map: dict[str, str], term_to_placeholder: dict[str, str]) -> str:
+    """Replace preserved IT terms with placeholders before sending text to the LLM."""
+    protected = text
+    for term in preserve_terms:
+        if not term:
+            continue
+
+        pattern = re.compile(rf"(?<![A-Za-z0-9_]){re.escape(term)}(?![A-Za-z0-9_])", re.IGNORECASE)
+
+        def replace(match):
+            matched = match.group(0)
+            key = matched.lower()
+            placeholder = term_to_placeholder.get(key)
+            if not placeholder:
+                placeholder = f"__IT_TERM_{len(term_to_placeholder) + 1:03d}__"
+                term_to_placeholder[key] = placeholder
+                placeholder_map[placeholder] = matched
+            return placeholder
+
+        protected = pattern.sub(replace, protected)
+    return protected
+
+
+def restore_it_terms(text: str, placeholder_map: dict[str, str]) -> str:
+    """Restore IT placeholders after LLM translation."""
+    restored = text
+    for placeholder, term in sorted(placeholder_map.items(), key=lambda item: len(item[0]), reverse=True):
+        restored = restored.replace(placeholder, term)
+    return restored
+
+
+def parse_indexed_translation_line(line: str) -> tuple[int, str] | None:
+    """Parse common LLM output formats like `1. text`, `1.text`, or `1) text`."""
+    match = re.match(r"^\s*(\d+)\s*[\.\)]\s*(.+?)\s*$", line)
+    if not match:
+        return None
+    return int(match.group(1)), match.group(2).strip()
+
+
+def normalize_short_translation(text: str) -> str:
+    """Convert short English discourse markers that are safe but bad for VI TTS validation."""
+    normalized_key = re.sub(r"\s+", " ", text.strip().lower())
+    normalized_key = normalized_key.strip('"\'` ')
+    return SHORT_ENGLISH_TRANSLATION_FIXES.get(normalized_key, text)
+
+
+def validate_translated_line(
+    source_text: str,
+    translated_text: str,
+    source_lang: str,
+    detect_language_fn,
+) -> str | None:
+    """Return a validation error string, or None when the line is safe for TTS."""
+    source_text = (source_text or "").strip()
+    translated_text = (translated_text or "").strip()
+
+    if not translated_text:
+        return "empty translation"
+
+    max_len = max(120, int(len(source_text) * MAX_TRANSLATION_LENGTH_RATIO) + 40)
+    if len(translated_text) > max_len:
+        return f"translation too long ({len(translated_text)} > {max_len})"
+
+    if source_lang == "en" and detect_language_fn(translated_text) != "vi":
+        return "translation does not look Vietnamese"
+
+    return None
+
+
+def build_translation_metadata(
+    *,
+    provider: str,
+    model: str,
+    source_lang: str,
+    topic: str,
+    cache_hits: int,
+    translated_count: int,
+    ai_success_batches: int,
+    fallback_count: int,
+    validated: bool,
+) -> Dict[str, Any]:
+    return {
+        "provider": provider,
+        "model": model,
+        "prompt_version": PROMPT_VERSION,
+        "source_lang": source_lang,
+        "target_lang": "vi",
+        "topic": topic,
+        "validated": validated,
+        "cache_hits": cache_hits,
+        "translated_count": translated_count,
+        "ai_success_batches": ai_success_batches,
+        "fallback_count": fallback_count,
+    }
+
+
+def save_translation_preview(job_id: str, source_subtitles: List[Dict], translated_subtitles: List[Dict], metadata: Dict[str, Any]):
+    """Save a small source/output preview so users can inspect translation before costly TTS."""
+    try:
+        from config.constants import TEMP_DIR
+
+        translated_by_index = {sub.get("index"): sub for sub in translated_subtitles}
+        preview = []
+        for source in source_subtitles[:TRANSLATION_PREVIEW_LIMIT]:
+            translated = translated_by_index.get(source.get("index"), {})
+            preview.append({
+                "index": source.get("index"),
+                "source": source.get("text", ""),
+                "output": translated.get("text", ""),
+            })
+
+        job_dir = TEMP_DIR / job_id
+        job_dir.mkdir(exist_ok=True)
+        preview_path = job_dir / "translation_preview.json"
+        with open(preview_path, "w", encoding="utf-8") as f:
+            json.dump({"metadata": metadata, "preview": preview}, f, ensure_ascii=False, indent=2)
+        print(f"[AI REWRITER] Saved translation preview to {preview_path}")
+    except Exception as e:
+        print(f"[AI REWRITER] Failed to save translation preview: {e}")
 
 
 def get_all_preserve_terms() -> list:
@@ -255,7 +471,7 @@ def save_translations_to_cache(translations: Dict[str, str], lang_pair: str):
         print(f"[AI REWRITER] Failed to save translations to cache: {e}")
 
 
-async def rewrite_subtitles(subtitles: List[Dict], pm, job_id: str) -> List[Dict]:
+async def rewrite_subtitles(subtitles: List[Dict], pm, job_id: str) -> tuple[List[Dict], Dict[str, Any]]:
     """Rewrite subtitles using dynamic LLM (OpenAI or Groq) - handles both VI->EN terms and EN->VI translation"""
     
     # Detect topic dynamically from video metadata or subtitles
@@ -280,13 +496,14 @@ async def rewrite_subtitles(subtitles: List[Dict], pm, job_id: str) -> List[Dict
         await extract_and_save_new_topic(topic, sample_sub_text)
         
     topic_mapping, topic_preserve = load_it_terms_for_topic(topic)
+    preserve_terms = build_preserve_terms(topic_mapping, topic_preserve)
     
     client, model, provider = get_llm_client_and_model()
     
     print("=" * 80)
     print(f"[AI REWRITER] Starting AI rewriting process using {provider.upper()}...")
     print(f"[AI REWRITER] Topic detected: {topic.upper()}")
-    print(f"[AI REWRITER] Loaded {len(topic_mapping)} mappings and {len(topic_preserve)} preserve terms.")
+    print(f"[AI REWRITER] Loaded {len(topic_mapping)} mappings and {len(preserve_terms)} preserve terms.")
     print(f"[AI REWRITER] Total subtitles to process: {len(subtitles)}")
     
     # Detect language from first few subtitles
@@ -298,7 +515,7 @@ async def rewrite_subtitles(subtitles: List[Dict], pm, job_id: str) -> List[Dict
     print("=" * 80)
 
     try:
-        lang_pair = f"{detected_lang}:vi"
+        lang_pair = f"{detected_lang}:vi:{PROMPT_VERSION}:{topic}"
         texts = [sub["text"] for sub in subtitles]
         cached_map = get_cached_translations(texts, lang_pair)
         
@@ -308,9 +525,23 @@ async def rewrite_subtitles(subtitles: List[Dict], pm, job_id: str) -> List[Dict
         for sub in subtitles:
             original_text = sub["text"]
             if original_text in cached_map:
+                cached_text = auto_replace_it_terms(cached_map[original_text], topic_mapping)
+                cache_validation_error = validate_translated_line(
+                    original_text,
+                    cached_text,
+                    detected_lang,
+                    detect_language,
+                )
+                if cache_validation_error:
+                    print(
+                        f"[AI REWRITER] Ignoring invalid translation cache for subtitle {sub['index']}: "
+                        f"{cache_validation_error}"
+                    )
+                    uncached_subtitles.append(sub)
+                    continue
                 cached_subtitles.append({
                     "index": sub["index"],
-                    "text": cached_map[original_text],
+                    "text": cached_text,
                     "start_ms": sub["start_ms"],
                     "end_ms": sub["end_ms"]
                 })
@@ -319,29 +550,53 @@ async def rewrite_subtitles(subtitles: List[Dict], pm, job_id: str) -> List[Dict
                 
         if not uncached_subtitles:
             print("[AI REWRITER] 100% of subtitles found in cache. Bypassing LLM rewrite entirely.")
-            await pm.update(job_id, 40, "Tái sử dụng bản dịch từ bộ đệm hoàn toàn.")
+            await pm.update(job_id, 40, "Reusing translated subtitles from cache.")
             cached_subtitles.sort(key=lambda x: x["index"])
-            return cached_subtitles
+            metadata = build_translation_metadata(
+                provider=provider,
+                model=model,
+                source_lang=detected_lang,
+                topic=topic,
+                cache_hits=len(cached_subtitles),
+                translated_count=len(cached_subtitles),
+                ai_success_batches=0,
+                fallback_count=0,
+                validated=True,
+            )
+            save_translation_preview(job_id, subtitles, cached_subtitles, metadata)
+            return cached_subtitles, metadata
             
         print(f"[AI REWRITER] Cache hit: {len(cached_subtitles)}/{len(subtitles)} subtitles. Translating {len(uncached_subtitles)} remaining subtitles.")
         
-        batch_size = 60
+        batch_size = TRANSLATION_BATCH_SIZE
         batches = [uncached_subtitles[i:i + batch_size] for i in range(0, len(uncached_subtitles), batch_size)]
         total_batches = len(batches)
         
         completed_batches = 0
         ai_success_count = 0
         dict_fallback_count = 0
+        used_provider = provider
+        used_model = model
         
         exclude_providers = []
         llm_semaphore = asyncio.Semaphore(3)
         
         async def process_batch(batch: List[Dict], batch_idx: int) -> List[Dict]:
-            nonlocal completed_batches, ai_success_count, dict_fallback_count, exclude_providers
+            nonlocal completed_batches, ai_success_count, dict_fallback_count, exclude_providers, used_provider, used_model
             
+            placeholder_map = {}
+            term_to_placeholder = {}
+            protected_batch = []
+            for sub in batch:
+                protected_text = sub["text"]
+                if detected_lang == "en":
+                    protected_text = protect_it_terms(protected_text, preserve_terms, placeholder_map, term_to_placeholder)
+                protected_batch.append({**sub, "protected_text": protected_text})
+            protected_by_index = {sub["index"]: sub["protected_text"] for sub in protected_batch}
+
             input_text = "\n".join([
-                f"{sub['index']}. {sub['text']}"
-                for sub in batch
+                f"{sub['index']}. {sub['protected_text']}"
+                for sub in protected_batch
             ])
             
             print(f"\n{'='*60}")
@@ -362,6 +617,7 @@ Nhiệm vụ của bạn là DỊCH SUBTITLE từ TIẾNG ANH sang TIẾNG VIỆ
 ⚠️ QUY TẮC BẮT BUỘC
 - DỊCH sang tiếng Việt TỰ NHIÊN, dễ nghe
 - GIỮ NGUYÊN 100% THUẬT NGỮ IT bằng TIẾNG ANH (KHÔNG dịch)
+- GIỮ NGUYÊN 100% mọi placeholder dạng __IT_TERM_001__. KHÔNG dịch, KHÔNG sửa, KHÔNG thêm dấu cách vào placeholder.
 - KHÔNG giải thích, KHÔNG thêm thông tin
 - KHÔNG dùng văn viết học thuật
 - GIỮ NGUYÊN số index của subtitle
@@ -383,6 +639,9 @@ Nhiệm vụ của bạn là DỊCH SUBTITLE từ TIẾNG ANH sang TIẾNG VIỆ
 
 🔒 THUẬT NGỮ IT PHẢI GIỮ NGUYÊN
 {it_terms_list}
+
+🔒 PLACEHOLDER THUẬT NGỮ
+Các token dạng __IT_TERM_001__ đại diện cho thuật ngữ IT đã bị khóa. Hãy giữ nguyên token đó trong output.
 
 ✅ VÍ DỤ ĐÚNG
 Input: "1. Now we're going to create a new docker container"
@@ -451,6 +710,91 @@ OUTPUT:
             response_text = None
             used_ai = False
 
+            def clean_and_validate_translation(original: Dict, raw_text: str) -> tuple[str | None, str | None]:
+                cleaned_text = raw_text.strip()
+                cleaned_text = restore_it_terms(cleaned_text, placeholder_map)
+                # Luôn áp dụng hậu xử lý bằng từ điển để ép toàn bộ các thuật ngữ IT tiếng Việt lỡ bị dịch sai quay lại tiếng Anh.
+                final_text = auto_replace_it_terms(cleaned_text, topic_mapping)
+                final_text = normalize_short_translation(final_text)
+                validation_error = validate_translated_line(
+                    original["text"],
+                    final_text,
+                    detected_lang,
+                    detect_language,
+                )
+                return (None, validation_error) if validation_error else (final_text, None)
+
+            async def repair_missing_translations(missing_indexes: list[int]) -> list[Dict]:
+                if not missing_indexes or detected_lang != "en":
+                    return []
+
+                repair_subtitles = [sub for sub in batch if sub["index"] in missing_indexes]
+                repair_input = "\n".join([
+                    f"{sub['index']}. {protected_by_index.get(sub['index'], sub['text'])}"
+                    for sub in repair_subtitles
+                ])
+                repair_prompt = f"""You are repairing a failed English-to-Vietnamese subtitle translation.
+Translate every input line into natural spoken Vietnamese.
+Keep the original index number.
+Keep all IT terms and placeholders like __IT_TERM_001__ unchanged.
+Return only lines in this exact format: index. translated text
+Do not skip any index.
+
+INPUT:
+{repair_input}
+
+OUTPUT:
+"""
+                repaired = []
+                for repair_attempt in range(2):
+                    try:
+                        current_client, current_model, current_provider = get_llm_client_and_model(exclude_providers)
+                        print(
+                            f"[AI REWRITER] Repairing {len(missing_indexes)} invalid/missing subtitles "
+                            f"for batch {batch_idx} via {current_provider.upper()} "
+                            f"(attempt {repair_attempt + 1}/2)..."
+                        )
+                        async with llm_semaphore:
+                            resp = await asyncio.to_thread(
+                                current_client.chat.completions.create,
+                                model=current_model,
+                                messages=[{"role": "user", "content": repair_prompt}],
+                                temperature=0.1,
+                                max_tokens=1200,
+                            )
+
+                        repaired_by_index = {}
+                        for line in resp.choices[0].message.content.strip().split("\n"):
+                            parsed_line = parse_indexed_translation_line(line)
+                            if not parsed_line:
+                                continue
+                            idx, text = parsed_line
+                            original = next((s for s in repair_subtitles if s["index"] == idx), None)
+                            if not original:
+                                continue
+                            final_text, validation_error = clean_and_validate_translation(original, text)
+                            if validation_error:
+                                print(
+                                    f"[AI REWRITER] Repair validation failed for subtitle {idx}: "
+                                    f"{validation_error}. Output='{text[:80]}'"
+                                )
+                                continue
+                            repaired_by_index[idx] = {
+                                "index": idx,
+                                "text": final_text,
+                                "start_ms": original["start_ms"],
+                                "end_ms": original["end_ms"],
+                            }
+
+                        repaired = [repaired_by_index[idx] for idx in missing_indexes if idx in repaired_by_index]
+                        if len(repaired) == len(missing_indexes):
+                            return repaired
+                    except Exception as repair_err:
+                        print(f"[AI REWRITER] Repair attempt failed for batch {batch_idx}: {repair_err}")
+                    await asyncio.sleep(1)
+
+                return repaired
+
             for attempt in range(max_retries):
                 try:
                     current_client, current_model, current_provider = get_llm_client_and_model(exclude_providers)
@@ -468,6 +812,8 @@ OUTPUT:
                     response_text = resp.choices[0].message.content
                     used_ai = True
                     ai_success_count += 1
+                    used_provider = current_provider
+                    used_model = current_model
                     print(f"[AI REWRITER] SUCCESS: Batch {batch_idx} Response received successfully via {current_provider.upper()}!")
                     break
                     
@@ -486,6 +832,12 @@ OUTPUT:
                             exclude_providers.append(failed_provider)
                             
                     if attempt == max_retries - 1:
+                        if detected_lang == "en":
+                            raise RuntimeError(
+                                f"English to Vietnamese translation failed for batch {batch_idx}; "
+                                "refusing to use the original English subtitles for TTS."
+                            )
+
                         print(f"[AI REWRITER] WARNING: Batch {batch_idx} All AI attempts failed - using dictionary fallback")
                         dict_fallback_count += len(batch)
                         
@@ -511,6 +863,7 @@ OUTPUT:
             # Parse AI output
             batch_rewritten = []
             parsed_count = 0
+            validation_errors = []
             lines = response_text.strip().split("\n")
             
             new_translations = {}
@@ -519,37 +872,87 @@ OUTPUT:
                 line = line.strip()
                 if not line or line.startswith("#") or line.startswith("-"):
                     continue
-                    
-                if ". " in line:
-                    try:
-                        idx_str, text = line.split(". ", 1)
-                        idx = int(idx_str.strip())
-                        original = next((s for s in batch if s["index"] == idx), None)
-                        
+
+                parsed_line = parse_indexed_translation_line(line)
+                if not parsed_line:
+                    continue
+
+                try:
+                    idx, text = parsed_line
+                    original = next((s for s in batch if s["index"] == idx), None)
+
+                    if original:
+                        final_text, validation_error = clean_and_validate_translation(original, text)
+                        if validation_error:
+                            validation_errors.append(f"{idx}: {validation_error}")
+                            print(
+                                f"[AI REWRITER] Validation failed for subtitle {idx}: "
+                                f"{validation_error}. Source='{original['text'][:80]}', Output='{text[:80]}'"
+                            )
+                            continue
+
+                        batch_rewritten.append({
+                            "index": idx,
+                            "text": final_text,
+                            "start_ms": original["start_ms"],
+                            "end_ms": original["end_ms"]
+                        })
+                        parsed_count += 1
+                        new_translations[original["text"]] = final_text
+
+                except Exception as e:
+                    print(f"[WARNING] Parse error batch {batch_idx} on line '{line}': {e}")
+                    continue
+
+            parsed_indexes = {item["index"] for item in batch_rewritten}
+            expected_indexes = {sub["index"] for sub in batch}
+            missing_indexes = sorted(expected_indexes - parsed_indexes)
+
+            if detected_lang == "en" and missing_indexes:
+                repaired_items = await repair_missing_translations(missing_indexes)
+                if repaired_items:
+                    repaired_indexes = {item["index"] for item in repaired_items}
+                    batch_rewritten.extend(repaired_items)
+                    for item in repaired_items:
+                        original = next((s for s in batch if s["index"] == item["index"]), None)
                         if original:
-                            cleaned_text = text.strip()
-                            # Luôn áp dụng hậu xử lý bằng từ điển để ép toàn bộ các thuật ngữ IT tiếng Việt lỡ bị dịch sai quay lại tiếng Anh
-                            final_text = auto_replace_it_terms(cleaned_text, topic_mapping)
-                            
-                            batch_rewritten.append({
-                                "index": idx,
-                                "text": final_text,
-                                "start_ms": original["start_ms"],
-                                "end_ms": original["end_ms"]
-                            })
-                            parsed_count += 1
-                            new_translations[original["text"]] = final_text
-                                
-                    except Exception as e:
-                        print(f"[WARNING] Parse error batch {batch_idx} on line '{line}': {e}")
+                            new_translations[original["text"]] = item["text"]
+                    missing_indexes = sorted(idx for idx in missing_indexes if idx not in repaired_indexes)
+
+            if detected_lang == "en" and missing_indexes:
+                details = []
+                if missing_indexes:
+                    details.append(f"missing indexes: {missing_indexes[:10]}")
+                if validation_errors:
+                    details.append(f"validation errors: {validation_errors[:5]}")
+                raise RuntimeError(
+                    f"Invalid Vietnamese translation output for batch {batch_idx}; "
+                    + "; ".join(details)
+                )
+
+            if detected_lang != "en" and missing_indexes:
+                for sub in batch:
+                    if sub["index"] in parsed_indexes:
                         continue
+                    batch_rewritten.append({
+                        "index": sub["index"],
+                        "text": auto_replace_it_terms(sub["text"], topic_mapping),
+                        "start_ms": sub["start_ms"],
+                        "end_ms": sub["end_ms"],
+                    })
             
             # Save newly translated batch to cache immediately
-            if parsed_count > 0 and new_translations:
+            if new_translations:
                 save_translations_to_cache(new_translations, lang_pair)
             
             # If parsing failed completely, fallback
-            if parsed_count == 0:
+            if not batch_rewritten:
+                if detected_lang == "en":
+                    raise RuntimeError(
+                        f"Could not parse Vietnamese translation output for batch {batch_idx}; "
+                        "refusing to use the original English subtitles for TTS."
+                    )
+
                 print(f"[AI REWRITER] ⚠️ Batch {batch_idx} parsing failed completely. Using fallback.")
                 batch_rewritten = []
                 for sub in batch:
@@ -592,8 +995,20 @@ OUTPUT:
         print(f"[AI REWRITER] AI successful batches: {ai_success_count}")
         print(f"[AI REWRITER] Dictionary fallback: {dict_fallback_count} subtitles")
         print("=" * 80 + "\n")
-        
-        return rewritten
+
+        metadata = build_translation_metadata(
+            provider=used_provider,
+            model=used_model,
+            source_lang=detected_lang,
+            topic=topic,
+            cache_hits=len(cached_subtitles),
+            translated_count=len(rewritten),
+            ai_success_batches=ai_success_count,
+            fallback_count=dict_fallback_count,
+            validated=True,
+        )
+        save_translation_preview(job_id, subtitles, rewritten, metadata)
+        return rewritten, metadata
 
     except Exception as e:
         print("\n" + "!" * 80)
@@ -604,6 +1019,11 @@ OUTPUT:
         print("!" * 80)
         
         # Emergency Fallback
+        if detected_lang == "en":
+            raise RuntimeError(
+                "English to Vietnamese translation failed; refusing to generate TTS from original English subtitles."
+            ) from e
+
         fallback_result = []
         for sub in subtitles:
             if detected_lang == "vi":
@@ -617,4 +1037,16 @@ OUTPUT:
                 "start_ms": sub["start_ms"],
                 "end_ms": sub["end_ms"]
             })
-        return fallback_result
+        metadata = build_translation_metadata(
+            provider=provider,
+            model=model,
+            source_lang=detected_lang,
+            topic=topic,
+            cache_hits=0,
+            translated_count=len(fallback_result),
+            ai_success_batches=0,
+            fallback_count=len(fallback_result),
+            validated=detected_lang == "vi",
+        )
+        save_translation_preview(job_id, subtitles, fallback_result, metadata)
+        return fallback_result, metadata

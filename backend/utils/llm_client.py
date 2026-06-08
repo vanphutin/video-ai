@@ -1,5 +1,12 @@
 import os
+from pathlib import Path
 from openai import OpenAI
+from dotenv import load_dotenv
+
+BACKEND_DIR = Path(__file__).resolve().parent.parent
+PROJECT_DIR = BACKEND_DIR.parent
+load_dotenv(PROJECT_DIR / ".env")
+load_dotenv(BACKEND_DIR / ".env", override=True)
 
 def get_llm_client_and_model(exclude_providers: list = None):
     """
@@ -66,7 +73,6 @@ def get_llm_client_and_model(exclude_providers: list = None):
         return LLMClientProxy(client, "gemini", model), model, "gemini"
 
     raise ValueError(
-        f"[LLM CLIENT] ❌ No LLM API key configured or all configured providers {exclude_providers} failed! "
+        f"[LLM CLIENT] No LLM API key configured or all configured providers {exclude_providers} failed. "
         "Set OPENAI_API_KEY, GROQ_API_KEY, or GEMINI_API_KEY in .env"
     )
-

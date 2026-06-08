@@ -1,0 +1,31 @@
+id,feature,category,description,source_files,notes
+1,App bootstrap,UI,Renders root app and global event wiring,client/src/app.js;client/index.js;frontend/src/main.tsx,Check global listeners and route mounts
+2,Drive UI panel,UI,Drive file picker and upload flow,client/src/components/driveComponent.js;frontend/src/components/DriveFilePicker.tsx;frontend/src/pages/DrivePage.tsx,Includes drag/drop and file selection
+3,File upload,Behavior,File upload flow,client/src/components/uploadComponent.js;frontend/src/api/upload.ts,Check progress events, error handling, retries
+4,Queue panel,UI/State,Job queue listing and controls,client/src/components/queueComponent.js;frontend/src/components/QueuePanel.tsx;frontend/src/stores/queueStore.ts,Pagination, sorting, filtering
+5,Progress card,UI,Displays job progress and SSE updates,client/src/components/progressComponent.js;frontend/src/components/ProgressCard.tsx;frontend/src/hooks/useSSE.ts,Loading states and spinners
+6,Job history,UI/Behavior,History list and table,client/src/components/historyComponent.js;frontend/src/components/JobHistoryTable.tsx;frontend/src/pages/HistoryPage.tsx,Sorting, pagination, export
+7,AI cost modal,Modal,Cost/usage modal,client/src/components/aiCostComponent.js;frontend/src/components/AiCostModal.tsx,Toast notifications on confirm
+8,Course study UI,UI,Course study interactions,client/src/components/courseStudyComponent.js;frontend/src/components/LearningHub.tsx,Keyboard navigation, focus behavior
+9,API client,Service,HTTP wrappers and auth,client/src/services/apiService.js;frontend/src/api/client.ts;frontend/src/api/tokenManager.ts,Error handling, retries, token refresh
+10,Job service,Business logic,Create/cancel job workflows,client/src/services/jobService.js;frontend/src/api/processing.ts;frontend/src/stores/jobStore.ts,Check websocket/SSE hooks and failure cases
+11,Queue service,Business logic,Queue polling and push behavior,client/src/services/queueService.js;frontend/src/stores/queueStore.ts,State management differences
+12,Storage service,Service,Local storage/session handling,client/src/services/storageService.js;frontend/src/stores/settingsStore.ts,Local/session persistence logic
+13,Helpers/util UI,Utils,Confirmation modal, helpers and UI utilities,client/src/utils/confirmModal.js;client/src/utils/ui.js;client/src/utils/helpers.js,Copy/paste, focus management
+14,Drive main page,Page,DrivePage behaviors and layout,frontend/src/pages/DrivePage.tsx;frontend/src/components/FileDropZone.tsx,Drag & drop, keyboard shortcuts
+15,Settings page,Page,Configuration and token management,frontend/src/pages/SettingsPage.tsx;frontend/src/components/TokenManagerPanel.tsx,Form validation, local storage
+16,Learning pages,Pages,Lab/Practice/Quiz/Summary tabs,frontend/src/pages/LearnPage.tsx;frontend/src/components/learning/*,Tab state, accessibility, keyboard
+17,FileDropZone,Component,Handles drag/drop and paste,frontend/src/components/FileDropZone.tsx,Dropzone events, file previews
+18,DriveFilePicker,Component,Google Drive picker integration,frontend/src/components/DriveFilePicker.tsx,External API flows and auth popups
+19,TTS voice selector,UI,Select voice for TTS,frontend/src/components/TTSVoiceSelector.tsx;frontend/src/utils/voices.ts,Dropdown/search/filter behavior
+20,Confirm job modal,Modal,Confirm job submission modal,frontend/src/components/ConfirmJobModal.tsx,Focus trap, keyboard handling
+21,Debounce util,Behavior,Debounce/throttle hooks,frontend/src/hooks/useDebounce.ts,Used across search inputs
+22,Keyboard shortcuts,Behavior,Global and component-level shortcuts,frontend/src/hooks/useKeyboardShortcut.ts;client/js/main.js,Ensure mapping preserved
+23,SSE hooks,Behavior,Server-sent-events for job updates,frontend/src/hooks/useSSE.ts;backend/routers/processing.py?,Reconnect logic, event parsing
+24,Validators/formatters,Utils,Input validation and display formatting,frontend/src/utils/validators.ts;frontend/src/utils/formatters.ts,Check edge cases and error messages
+25,Modal/Tooltip/Dropdown primitives,UI,Shared UI primitives,frontend/src/components/ui/*;client/src/utils/ui.js,ARIA attributes and focus
+26,Spinner/EmptyState,Baseline UI,Loading and empty states,frontend/src/components/ui/Spinner.tsx;frontend/src/components/ui/EmptyState.tsx,Ensure visual parity
+27,Token manager API,Service,Token acquisition and refresh,frontend/src/api/tokenManager.ts;client/src/config/index.js,Local/session storage and expiration handling
+28,Queue sorting/filtering,Behavior,Sort/filter controls in queue and history,client/src/components/queueComponent.js;frontend/src/components/JobHistoryTable.tsx,Column sort, search, filters
+29,Copy/Paste behavior,Interaction,Clipboard interactions in UI,client/src/utils/ui.js;frontend/src/components/FileDropZone.tsx,Preserve paste-to-upload
+30,Animations/transitions,Styling,Hovers and CSS transitions,client/css/*;frontend/src/components/ui/*,Reimplement using Tailwind utilities
