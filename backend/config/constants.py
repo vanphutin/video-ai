@@ -20,7 +20,7 @@ VIETNAMESE_CHARS = "àáạảãâầấậẩẫăằắặẳẵèéẹẻẽ�
 LANGUAGE_DETECTION_THRESHOLD = 0.1  # 10%
 
 # Vietnamese SRT indicators
-VIETNAMESE_SRT_SUFFIXES = ("_vi", "_vn", "vi.srt", "vn.srt")
+VIETNAMESE_SRT_SUFFIXES = ("_vi", "_vn", ".vi.srt", ".vn.srt")
 
 # Progress steps (%)
 PROGRESS_PARSE_SRT = 10

@@ -25,11 +25,11 @@ from utils.cost_tracker import init_custom_keys
 # Initialize custom API keys
 init_custom_keys()
 
-# Create FastAPI app
-app = create_app()
+from contextlib import asynccontextmanager
+from fastapi import FastAPI
 
-@app.on_event("startup")
-async def startup_db_init():
+@asynccontextmanager
+async def lifespan(app: FastAPI):
     from core.database import init_db, get_db_connection
     init_db()
     
@@ -47,6 +47,10 @@ async def startup_db_init():
             logger.info("Dangling/stuck jobs have been recovered/marked as failed on startup.")
     except Exception as e:
         logger.error(f"Failed to recover dangling jobs on startup: {e}")
+    yield
+
+# Create FastAPI app
+app = create_app(lifespan=lifespan)
 
 # Register routers
 app.include_router(health.router)

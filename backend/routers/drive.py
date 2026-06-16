@@ -296,7 +296,7 @@ def find_matching_srt(video_name: str, srts: list) -> dict:
             score = 40
         
         if score > 0:
-            if any(suffix in srt_name.lower() for suffix in VIETNAMESE_SRT_SUFFIXES):
+            if any(suffix in srt_name.lower() for suffix in VIETNAMESE_SRT_SUFFIXES) or srt_base.lower() in ('vi', 'vn'):
                 score += 50
             if score > best_score:
                 best_score = score

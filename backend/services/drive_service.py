@@ -203,6 +203,7 @@ class GoogleDriveManager:
             scopes=SCOPES,
             redirect_uri=redirect_uri
         )
+        flow.autogenerate_code_verifier = True
         auth_url, state = flow.authorization_url(
             access_type='offline',
             include_granted_scopes='true',

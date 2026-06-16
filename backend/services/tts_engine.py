@@ -37,6 +37,28 @@ def detect_language(text: str) -> str:
     return "vi" if (viet_count / total_alpha) > 0.05 else "en"
 
 
+def detect_language(text: str) -> str:
+    """Detect if text is primarily Vietnamese or English."""
+    vietnamese_chars = (
+        "àáạảãâầấậẩẫăằắặẳẵ"
+        "èéẹẻẽêềếệểễ"
+        "ìíịỉĩ"
+        "òóọỏõôồốộổỗơờớợởỡ"
+        "ùúụủũưừứựửữ"
+        "ỳýỵỷỹđ"
+    )
+    viet_count = sum(1 for c in (text or "").lower() if c in vietnamese_chars)
+    total_alpha = sum(1 for c in (text or "") if c.isalpha())
+    if total_alpha == 0:
+        return "vi"
+    return "vi" if (viet_count / total_alpha) > 0.05 else "en"
+
+
+def get_tts_terms_hash(preserved_terms: list[str] | None = None) -> str:
+    terms = sorted({str(term).strip().lower() for term in (preserved_terms or []) if str(term).strip()})
+    return hashlib.md5("\n".join(terms).encode("utf-8")).hexdigest()
+
+
 def resolve_tts_voice(text: str, tts_engine: str = "edge", tts_voice: str = None) -> str:
     lang_code = detect_language(text)
     if tts_engine == "openai":
@@ -46,24 +68,24 @@ def resolve_tts_voice(text: str, tts_engine: str = "edge", tts_voice: str = None
     return tts_voice or ("vi-VN-HoaiMyNeural" if lang_code == "vi" else "en-US-EmmaNeural")
 
 
-def get_tts_cache_key(text: str, tts_engine: str = "edge", tts_voice: str = None) -> str:
-    cache_version = os.getenv("TTS_CACHE_VERSION", "tts_norm_v2_tech_lang").strip() or "tts_norm_v2_tech_lang"
-    return f"{cache_version}:{text}:{tts_engine}:{resolve_tts_voice(text, tts_engine, tts_voice)}"
+def get_tts_cache_key(text: str, tts_engine: str = "edge", tts_voice: str = None, preserved_terms: list[str] | None = None) -> str:
+    cache_version = os.getenv("TTS_CACHE_VERSION", "tts_norm_v3_dynamic_terms").strip() or "tts_norm_v3_dynamic_terms"
+    return f"{cache_version}:{get_tts_terms_hash(preserved_terms)}:{text}:{tts_engine}:{resolve_tts_voice(text, tts_engine, tts_voice)}"
 
 
-def get_tts_disk_cache_file(text: str, tts_engine: str = "edge", tts_voice: str = None) -> Path:
-    key_hash = hashlib.md5(get_tts_cache_key(text, tts_engine, tts_voice).encode("utf-8")).hexdigest()
+def get_tts_disk_cache_file(text: str, tts_engine: str = "edge", tts_voice: str = None, preserved_terms: list[str] | None = None) -> Path:
+    key_hash = hashlib.md5(get_tts_cache_key(text, tts_engine, tts_voice, preserved_terms).encode("utf-8")).hexdigest()
     return Path("data/tts_cache") / f"{key_hash}.mp3"
 
 
-def delete_tts_cache_entries(texts, tts_engine: str = "edge", tts_voice: str = None) -> dict:
-    cache_keys = [get_tts_cache_key(text, tts_engine, tts_voice) for text in texts if text]
+def delete_tts_cache_entries(texts, tts_engine: str = "edge", tts_voice: str = None, preserved_terms: list[str] | None = None) -> dict:
+    cache_keys = [get_tts_cache_key(text, tts_engine, tts_voice, preserved_terms) for text in texts if text]
     deleted_files = 0
 
     for text in texts:
         if not text:
             continue
-        cache_file = get_tts_disk_cache_file(text, tts_engine, tts_voice)
+        cache_file = get_tts_disk_cache_file(text, tts_engine, tts_voice, preserved_terms)
         if cache_file.exists():
             cache_file.unlink()
             deleted_files += 1
@@ -113,7 +135,7 @@ async def generate_speech_openai(text: str, voice: str = "alloy") -> AudioSegmen
     return audio
 
 
-async def generate_speech_edge(text: str, voice: str) -> AudioSegment:
+async def generate_speech_edge(text: str, voice: str, preserved_terms: list[str] | None = None) -> AudioSegment:
     """Generate speech using Microsoft Edge's free TTS."""
     spoken = normalize_spoken_vi(text)
     
@@ -121,7 +143,7 @@ async def generate_speech_edge(text: str, voice: str) -> AudioSegment:
     if use_ssml:
         lang_code = "vi-VN" if detect_language(spoken) == "vi" else "en-US"
         paused_text = inject_ssml_pauses(spoken)
-        paused_text = wrap_english_technical_terms_for_ssml(paused_text) if lang_code == "vi-VN" else paused_text
+        paused_text = wrap_english_technical_terms_for_ssml(paused_text, preserved_terms) if lang_code == "vi-VN" else paused_text
         ssml_text = build_ssml(paused_text, lang=lang_code, voice=voice)
         communicate = edge_tts.Communicate(ssml_text, voice)
     else:
@@ -138,7 +160,7 @@ async def generate_speech_edge(text: str, voice: str) -> AudioSegment:
     return audio
 
 
-async def generate_speech_azure(text: str, voice: str = "vi-VN-HoaiMyNeural") -> AudioSegment:
+async def generate_speech_azure(text: str, voice: str = "vi-VN-HoaiMyNeural", preserved_terms: list[str] | None = None) -> AudioSegment:
     """Generate speech using Azure Cognitive Services Speech SDK."""
     azure_key = os.getenv("AZURE_SPEECH_KEY", "").strip()
     azure_region = os.getenv("AZURE_SPEECH_REGION", "eastasia").strip()
@@ -151,7 +173,7 @@ async def generate_speech_azure(text: str, voice: str = "vi-VN-HoaiMyNeural") ->
     if use_ssml:
         lang_code = "vi-VN" if detect_language(spoken) == "vi" else "en-US"
         paused_text = inject_ssml_pauses(spoken)
-        paused_text = wrap_english_technical_terms_for_ssml(paused_text) if lang_code == "vi-VN" else paused_text
+        paused_text = wrap_english_technical_terms_for_ssml(paused_text, preserved_terms) if lang_code == "vi-VN" else paused_text
         ssml_text = build_ssml(paused_text, lang=lang_code, voice=voice)
     else:
         ssml_text = None
@@ -203,6 +225,7 @@ async def generate_speech(
     tts_voice: str = None,
     allow_fallback: bool = True,
     force_regenerate: bool = False,
+    preserved_terms: list[str] | None = None,
 ) -> AudioSegment:
     """Generate speech using specified engine, with fallback."""
     # Detect language
@@ -210,7 +233,7 @@ async def generate_speech(
     voice_to_use = resolve_tts_voice(text, tts_engine, tts_voice)
 
     # RAM cache lookup with composite key
-    cache_key = get_tts_cache_key(text, tts_engine, voice_to_use)
+    cache_key = get_tts_cache_key(text, tts_engine, voice_to_use, preserved_terms)
     cached = cache.get(cache_key) if not force_regenerate else None
     if cached:
         safe_text = text[:30].encode('ascii', errors='replace').decode('ascii')
@@ -220,7 +243,7 @@ async def generate_speech(
     # Disk cache lookup
     disk_cache_dir = Path("data/tts_cache")
     disk_cache_dir.mkdir(exist_ok=True, parents=True)
-    disk_cache_file = get_tts_disk_cache_file(text, tts_engine, voice_to_use)
+    disk_cache_file = get_tts_disk_cache_file(text, tts_engine, voice_to_use, preserved_terms)
 
     if disk_cache_file.exists() and not force_regenerate:
         try:
@@ -252,7 +275,7 @@ async def generate_speech(
                 raise openai_err
             print(f"[TTS INFO] OpenAI TTS failed ({openai_err}). Falling back to edge-tts...")
             try:
-                audio = await generate_speech_edge(text, default_edge_voice)
+                audio = await generate_speech_edge(text, default_edge_voice, preserved_terms)
                 print("[TTS SUCCESS] edge-tts fallback generated audio successfully.")
             except Exception as edge_err:
                 print(f"[TTS ERROR] edge-tts fallback failed: {edge_err}")
@@ -260,14 +283,14 @@ async def generate_speech(
                 
     elif tts_engine == "azure":
         try:
-            audio = await generate_speech_azure(text, voice_to_use)
+            audio = await generate_speech_azure(text, voice_to_use, preserved_terms)
             print("[TTS SUCCESS] Azure TTS generated audio successfully.")
         except Exception as azure_err:
             if not allow_fallback:
                 raise azure_err
             print(f"[TTS INFO] Azure TTS failed ({azure_err}). Falling back to edge-tts...")
             try:
-                audio = await generate_speech_edge(text, default_edge_voice)
+                audio = await generate_speech_edge(text, default_edge_voice, preserved_terms)
                 print("[TTS SUCCESS] edge-tts fallback generated audio successfully.")
             except Exception as edge_err:
                 print(f"[TTS ERROR] edge-tts fallback failed: {edge_err}")
@@ -275,14 +298,14 @@ async def generate_speech(
                 
     else: # default to edge
         try:
-            audio = await generate_speech_edge(text, voice_to_use)
+            audio = await generate_speech_edge(text, voice_to_use, preserved_terms)
             print("[TTS SUCCESS] edge-tts generated audio successfully.")
         except Exception as edge_err:
             if not allow_fallback:
                 raise edge_err
             print(f"[TTS INFO] edge-tts failed ({edge_err}). Trying Azure TTS as fallback...")
             try:
-                audio = await generate_speech_azure(text, default_azure_voice)
+                audio = await generate_speech_azure(text, default_azure_voice, preserved_terms)
                 print("[TTS SUCCESS] Azure TTS fallback generated audio successfully.")
             except Exception as azure_err:
                 print(f"[TTS INFO] Azure TTS fallback failed ({azure_err}). Trying OpenAI TTS as fallback...")

@@ -31,4 +31,5 @@ def is_vietnamese_srt(file_path: str) -> bool:
     """Detect if SRT file is Vietnamese based on filename"""
     from config.constants import VIETNAMESE_SRT_SUFFIXES
     file_name = Path(file_path).name.lower()
-    return any(suffix in file_name for suffix in VIETNAMESE_SRT_SUFFIXES)
+    base_name = Path(file_path).stem.lower()
+    return any(suffix in file_name for suffix in VIETNAMESE_SRT_SUFFIXES) or base_name in ('vi', 'vn')

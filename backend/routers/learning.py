@@ -89,7 +89,7 @@ async def learn_from_video(job_id: str):
 
 
 @router.get("/learn/{job_id}/quiz", name="Get Quiz for Lesson")
-async def get_lesson_quiz(job_id: str, difficulty: str = Query("medium", regex="^(basic|medium|advanced)$")):
+async def get_lesson_quiz(job_id: str, difficulty: str = Query("medium", pattern="^(basic|medium|advanced)$")):
     """Get or generate the multiple choice quiz for a lesson at a specific difficulty"""
     try:
         # Cache file includes difficulty level
@@ -113,7 +113,7 @@ async def get_lesson_quiz(job_id: str, difficulty: str = Query("medium", regex="
 
 
 @router.get("/learn/{job_id}/practice", name="Get Practice Tasks")
-async def get_lesson_practice(job_id: str, difficulty: str = Query("medium", regex="^(basic|medium|advanced)$")):
+async def get_lesson_practice(job_id: str, difficulty: str = Query("medium", pattern="^(basic|medium|advanced)$")):
     """Get or generate coding/terminal practice tasks for a lesson at a specific difficulty"""
     try:
         practice_filename = f"practice_{difficulty}.json"

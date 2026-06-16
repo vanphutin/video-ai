@@ -29,6 +29,7 @@ from services.base import BaseService
 from services.srt_parser import parse_srt
 from services.audio_builder import group_subtitles, build_smooth_audio
 from services.ai_rewriter import PROMPT_VERSION, rewrite_subtitles
+from services.it_term_discovery import GLOSSARY_VERSION, compute_terms_hash, detect_terms_local
 from services.tts_engine import detect_language, generate_speech
 from services.video_merger import merge_audio_video_async
 from utils.progress import ProgressManager
@@ -259,6 +260,26 @@ class ProcessingPipeline(BaseService):
                     if source_is_vietnamese:
                         await progress_manager.update(job_id, PROGRESS_REWRITE_AI, MSG_VIETNAMESE_DETECTED)
                         rewritten = subtitles
+                        local_glossary = detect_terms_local(
+                            Path(video_path).name if video_path else Path(srt_path).name,
+                            subtitles,
+                        )
+                        local_glossary["terms_hash"] = compute_terms_hash(local_glossary.get("preserved_terms", []))
+                        translation_metadata = {
+                            "provider": "local",
+                            "model": "local-term-discovery",
+                            "prompt_version": PROMPT_VERSION,
+                            "glossary_version": GLOSSARY_VERSION,
+                            "source_hash": local_glossary.get("source_hash"),
+                            "terms_hash": local_glossary.get("terms_hash"),
+                            "source_lang": "vi",
+                            "target_lang": "vi",
+                            "detected_terms": local_glossary.get("detected_terms", []),
+                            "preserved_terms": local_glossary.get("preserved_terms", []),
+                            "context_rules_applied": local_glossary.get("context_rules", {}),
+                            "validation_warnings": [],
+                            "validated": True,
+                        }
                         logger.info(f"Vietnamese subtitles detected for job {job_id} - skipping rewrite")
                     else:
                         await progress_manager.update(job_id, PROGRESS_REWRITE_AI, MSG_REWRITE_AI)
@@ -296,6 +317,22 @@ class ProcessingPipeline(BaseService):
                             logger.info(f"[PIPELINE] Saved translated subtitles cache to {translated_path}")
                         except Exception as save_err:
                             logger.warning(f"[PIPELINE] Failed to save translated subtitles cache: {save_err}")
+
+                if not isinstance(translation_metadata, dict):
+                    translation_metadata = {}
+                if not translation_metadata.get("preserved_terms"):
+                    local_glossary = detect_terms_local(
+                        Path(video_path).name if video_path else Path(srt_path).name,
+                        rewritten or subtitles,
+                    )
+                    translation_metadata.update({
+                        "glossary_version": GLOSSARY_VERSION,
+                        "source_hash": local_glossary.get("source_hash"),
+                        "terms_hash": compute_terms_hash(local_glossary.get("preserved_terms", [])),
+                        "detected_terms": local_glossary.get("detected_terms", []),
+                        "preserved_terms": local_glossary.get("preserved_terms", []),
+                        "context_rules_applied": local_glossary.get("context_rules", {}),
+                    })
      
                 # Check cancellation
                 status_data = progress_manager.get_status(job_id)
@@ -308,6 +345,7 @@ class ProcessingPipeline(BaseService):
                 logger.info(f"Starting TTS generation for job {job_id}")
      
                 semaphore = asyncio.Semaphore(MAX_PARALLEL_TTS_REQUESTS)
+                preserved_terms = translation_metadata.get("preserved_terms", []) if isinstance(translation_metadata, dict) else []
      
                 async def tts_task(sub):
                     async with semaphore:
@@ -323,6 +361,7 @@ class ProcessingPipeline(BaseService):
                                 tts_voice,
                                 allow_fallback=allow_tts_fallback,
                                 force_regenerate=force_tts_regenerate,
+                                preserved_terms=preserved_terms,
                             )
                             return {
                                 "audio": audio,

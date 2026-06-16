@@ -97,6 +97,100 @@ def wrap_english_technical_terms_for_ssml(text: str) -> str:
     return "".join(part if part.startswith("<") and part.endswith(">") else wrap_segment(part) for part in parts)
 
 
+def normalize_spoken_vi(text: str) -> str:
+    if not text:
+        return text
+
+    import os
+    if os.getenv("TTS_NORMALIZE_VI", "true").lower() == "false":
+        return text
+
+    rules = [
+        (r"\bBây giờ chúng ta sẽ\b", "Giờ mình"),
+        (r"\bBây giờ\b", "Giờ"),
+        (r"\bChúng ta sẽ\b", "Mình sẽ"),
+        (r"\bChúng ta\b", "Mình"),
+        (r"\btiến hành\b", ""),
+        (r"\bthực hiện\b", "làm"),
+        (r"\bsử dụng\b", "dùng"),
+        (r"\bthông qua\b", "qua"),
+        (r"\bhiện tại\b", ""),
+        (r"\s{2,}", " "),
+    ]
+    for pattern, repl in rules:
+        text = re.sub(pattern, repl, text, flags=re.IGNORECASE)
+    return text.strip()
+
+
+def inject_ssml_pauses(text: str) -> str:
+    if not text:
+        return text
+
+    import os
+    comma_ms = int(os.getenv("TTS_PAUSE_COMMA_MS", "250").strip())
+    period_ms = int(os.getenv("TTS_PAUSE_PERIOD_MS", "400").strip())
+
+    rules = [
+        (r"\bGiờ\b", "Giờ,"),
+        (r"\bTiếp theo\b", "Tiếp theo,"),
+        (r"\bsau đó\b", "sau đó,"),
+        (r"\bở đây\b", "ở đây,"),
+        (r"\bđơn giản là\b", "đơn giản là,"),
+    ]
+    for pattern, repl in rules:
+        text = re.sub(pattern, repl, text, flags=re.IGNORECASE)
+
+    text = re.sub(r"\.{2,}", ".", text)
+    text = re.sub(r",+", ",", text)
+    text = re.sub(r"\?+", "?", text)
+    text = re.sub(r"!+", "!", text)
+    text = re.sub(r";+", ";", text)
+    text = re.sub(r"([,;])\s*(?!<break)", f'\\1<break time="{comma_ms}ms"/> ', text)
+    text = re.sub(r"([?!])\s*(?!<break)", f'\\1<break time="{period_ms}ms"/> ', text)
+    text = re.sub(r"\.(?![A-Za-z0-9_-])\s*(?!<break)", f'.<break time="{period_ms}ms"/> ', text)
+    return text
+
+
+def wrap_english_technical_terms_for_ssml(text: str, extra_terms: list[str] | None = None) -> str:
+    """Wrap dynamic lesson terms and generic IT tokens with an English language tag."""
+    if not text:
+        return text
+
+    import os
+    if os.getenv("TTS_ENGLISH_TERM_LANG_TAGS", "true").lower() == "false":
+        return text
+
+    dynamic_terms = sorted(
+        {str(term).strip() for term in (extra_terms or []) if str(term).strip()},
+        key=len,
+        reverse=True,
+    )
+
+    def wrap_match(value: str) -> str:
+        return f'<lang xml:lang="{TECH_TERM_LANG}">{value}</lang>'
+
+    def wrap_segment(segment: str) -> str:
+        wrapped = segment
+        for term in dynamic_terms:
+            flags = 0 if re.fullmatch(r"[A-Z0-9/.-]{2,}", term) else re.IGNORECASE
+            pattern = re.compile(rf"(?<![A-Za-z0-9_]){re.escape(term)}(?![A-Za-z0-9_])", flags)
+            parts = re.split(r'(<lang xml:lang="en-US">.*?</lang>|<[^>]+>)', wrapped, flags=re.DOTALL)
+            wrapped = "".join(
+                part if part.startswith("<") and part.endswith(">")
+                else pattern.sub(lambda match: wrap_match(match.group(0)), part)
+                for part in parts
+            )
+        inner_parts = re.split(r'(<lang xml:lang="en-US">.*?</lang>|<[^>]+>)', wrapped, flags=re.DOTALL)
+        return "".join(
+            part if part.startswith("<") and part.endswith(">")
+            else TECH_TERM_PATTERN.sub(lambda match: wrap_match(match.group(0)), part)
+            for part in inner_parts
+        )
+
+    parts = re.split(r"(<[^>]+>)", text)
+    return "".join(part if part.startswith("<") and part.endswith(">") else wrap_segment(part) for part in parts)
+
+
 def format_edge_rate(rate_str: str) -> str:
     rate_str = rate_str.strip()
     if rate_str.endswith("%"):

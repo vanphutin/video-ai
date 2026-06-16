@@ -7,13 +7,14 @@ from core.exceptions import AppException
 from utils.logger import logger
 
 
-def create_app() -> FastAPI:
+def create_app(lifespan=None) -> FastAPI:
     """Create and configure FastAPI application"""
     
     app = FastAPI(
         title=settings.APP_TITLE,
         version=settings.APP_VERSION,
         debug=settings.DEBUG,
+        lifespan=lifespan,
     )
 
     # Setup middleware

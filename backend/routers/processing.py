@@ -291,12 +291,16 @@ async def delete_job(job_id: str):
 
         if metadata:
             tts_texts = []
+            preserved_terms = []
             translated_path = job_dir / "subtitles_translated.json"
             if translated_path.exists():
                 try:
                     with open(translated_path, "r", encoding="utf-8") as f:
                         translated_payload = json.load(f)
                     if isinstance(translated_payload, dict):
+                        metadata_payload = translated_payload.get("metadata", {})
+                        if isinstance(metadata_payload, dict):
+                            preserved_terms = metadata_payload.get("preserved_terms", []) or []
                         translated_subtitles = translated_payload.get("subtitles", [])
                     else:
                         translated_subtitles = translated_payload
@@ -326,7 +330,8 @@ async def delete_job(job_id: str):
                     tts_cache_cleanup = delete_tts_cache_entries(
                         tts_texts,
                         metadata.tts_engine or "edge",
-                        metadata.tts_voice
+                        metadata.tts_voice,
+                        preserved_terms
                     )
                 except Exception as cache_delete_err:
                     logger.warning(f"Failed to delete TTS cache for job {job_id}: {cache_delete_err}")
