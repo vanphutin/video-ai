@@ -65,3 +65,23 @@ export async function setKV(key: string, value: string): Promise<void> {
 export async function deleteKV(key: string): Promise<void> {
   return apiFetch<void>('/api/kv/' + key, { method: 'DELETE' })
 }
+
+export interface DiscoverTermsRequest {
+  video_id_or_url?: string
+  srt_id_or_url: string
+  source_type: 'link' | 'explorer'
+}
+
+export interface DiscoverTermsResponse {
+  topic: string
+  preserved_terms: string[]
+  bad_translation_mapping: Record<string, string>
+}
+
+export async function discoverTerms(req: DiscoverTermsRequest): Promise<DiscoverTermsResponse> {
+  return apiFetch<DiscoverTermsResponse>('/api/discover-terms', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(req),
+  })
+}

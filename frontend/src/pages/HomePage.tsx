@@ -24,6 +24,7 @@ export function HomePage() {
   const [audioOnly, setAudioOnly] = useState(false)
   const [ttsEngine, setTtsEngine] = useState<TTSEngine>('edge')
   const [ttsVoice, setTtsVoice] = useState<string | null>('vi-VN-HoaiMyNeural')
+  const [bgVolume, setBgVolume] = useState<number>(0.0)
   const [submitting, setSubmitting] = useState(false)
   const [activeJobId, setActiveJobId] = useState<string | null>(null)
   const [confirmOpen, setConfirmOpen] = useState(false)
@@ -61,6 +62,7 @@ export function HomePage() {
         audioOnly,
         ttsEngine,
         ttsVoice,
+        bgVolume,
         fileData: { videoFile, srtFile },
       })
       toast.success('Đã thêm vào hàng đợi!')
@@ -69,10 +71,11 @@ export function HomePage() {
 
     setSubmitting(true)
     try {
-      const res = await uploadFiles({ video: videoFile ?? undefined, srt: srtFile!, audioOnly, ttsEngine, ttsVoice })
+      const res = await uploadFiles({ video: videoFile ?? undefined, srt: srtFile!, audioOnly, ttsEngine, ttsVoice, bgVolume })
       jobStore.startJob(res.job_id)
       jobStore.subscribeSSE(res.job_id)
       setActiveJobId(res.job_id)
+      toast.success('Đã tải lên thành công!')
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Lỗi tải lên')
     } finally {
@@ -126,6 +129,33 @@ export function HomePage() {
           </span>
         </label>
         <TTSVoiceSelector engine={ttsEngine} voice={ttsVoice} onEngineChange={setTtsEngine} onVoiceChange={setTtsVoice} disabled={submitting} />
+        {!audioOnly && (
+          <div className="space-y-1.5 pt-1">
+            <div className="flex justify-between items-center text-sm">
+              <span className="font-medium" style={{ color: 'var(--text-primary)' }}>Âm lượng gốc / Nhạc nền</span>
+              <span className="text-xs font-semibold px-2 py-0.5 rounded" style={{ background: 'var(--bg-elevated)', color: 'var(--accent)' }}>
+                {Math.round(bgVolume * 100)}%
+              </span>
+            </div>
+            <input
+              type="range"
+              min="0"
+              max="1"
+              step="0.05"
+              value={bgVolume}
+              onChange={(e) => setBgVolume(parseFloat(e.target.value))}
+              disabled={submitting}
+              className="w-full h-1.5 rounded-lg appearance-none cursor-pointer bg-slider"
+              style={{
+                background: `linear-gradient(to right, var(--accent) 0%, var(--accent) ${bgVolume * 100}%, var(--bg-elevated) ${bgVolume * 100}%, var(--bg-elevated) 100%)`,
+                outline: 'none',
+              }}
+            />
+            <p className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+              {bgVolume === 0 ? 'Tắt hoàn toàn âm thanh gốc (chỉ giữ giọng thuyết minh mới)' : `Giữ lại âm thanh gốc ở mức ${Math.round(bgVolume * 100)}% và trộn cùng giọng thuyết minh.`}
+            </p>
+          </div>
+        )}
       </div>
 
       {/* Action buttons */}
@@ -154,6 +184,7 @@ export function HomePage() {
           message={activeJob.message}
           status={activeJob.status}
           audioOnly={audioOnly}
+          logs={activeJob.logs}
           onCancel={() => jobStore.cancelJob(activeJob.job_id)}
           onDownload={() => jobStore.downloadJob(activeJob.job_id, audioOnly)}
           onLearn={() => navigate('/learn/' + activeJob.job_id)}
@@ -168,6 +199,7 @@ export function HomePage() {
           { icon: 'fas fa-video', label: 'Video', value: audioOnly ? '(Chỉ Audio)' : (videoFile?.name ?? '—') },
           { icon: 'fas fa-file-lines', label: 'Phụ đề SRT', value: srtFile?.name ?? '—' },
           { icon: 'fas fa-sliders', label: 'Chế độ', value: audioOnly ? 'Chỉ Audio' : 'Video + Audio' },
+          { icon: 'fas fa-volume-up', label: 'Âm lượng nền', value: audioOnly ? 'N/A' : (bgVolume === 0 ? 'Tắt tiếng gốc' : `${Math.round(bgVolume * 100)}%`) },
           { icon: 'fas fa-microphone', label: 'TTS Engine', value: getEngineLabel(ttsEngine), highlight: true },
           { icon: 'fas fa-comment-dots', label: 'Giọng đọc', value: getVoiceLabel(ttsVoice), highlight: true },
         ]}

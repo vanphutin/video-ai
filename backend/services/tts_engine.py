@@ -8,6 +8,7 @@ import edge_tts
 from pathlib import Path
 from services.speech_utils import normalize_spoken_vi, inject_ssml_pauses, format_edge_rate, format_edge_pitch, wrap_english_technical_terms_for_ssml
 from services.tts_ssml import build_ssml
+from utils.decorators import retry_with_backoff
 
 
 def detect_language(text: str) -> str:
@@ -99,6 +100,7 @@ def delete_tts_cache_entries(texts, tts_engine: str = "edge", tts_voice: str = N
     return {"keys": len(cache_keys), "files": deleted_files}
 
 
+@retry_with_backoff(retries=3, backoff_in_seconds=1)
 async def generate_speech_openai(text: str, voice: str = "alloy") -> AudioSegment:
     """Generate speech using OpenAI's TTS API."""
     openai_key = os.getenv("OPENAI_API_KEY", "").strip()
@@ -160,6 +162,7 @@ async def generate_speech_edge(text: str, voice: str, preserved_terms: list[str]
     return audio
 
 
+@retry_with_backoff(retries=3, backoff_in_seconds=1)
 async def generate_speech_azure(text: str, voice: str = "vi-VN-HoaiMyNeural", preserved_terms: list[str] | None = None) -> AudioSegment:
     """Generate speech using Azure Cognitive Services Speech SDK."""
     azure_key = os.getenv("AZURE_SPEECH_KEY", "").strip()
@@ -263,7 +266,6 @@ async def generate_speech(
     
     # Fallback default voices
     default_edge_voice = "vi-VN-HoaiMyNeural" if lang_code == "vi" else "en-US-EmmaNeural"
-    default_openai_voice = "alloy"
     default_azure_voice = "vi-VN-HoaiMyNeural" if lang_code == "vi" else "en-US-EmmaNeural"
 
     if tts_engine == "openai":
@@ -308,13 +310,8 @@ async def generate_speech(
                 audio = await generate_speech_azure(text, default_azure_voice, preserved_terms)
                 print("[TTS SUCCESS] Azure TTS fallback generated audio successfully.")
             except Exception as azure_err:
-                print(f"[TTS INFO] Azure TTS fallback failed ({azure_err}). Trying OpenAI TTS as fallback...")
-                try:
-                    audio = await generate_speech_openai(text, default_openai_voice)
-                    print("[TTS SUCCESS] OpenAI TTS fallback generated audio successfully.")
-                except Exception as openai_err:
-                    print(f"[TTS ERROR] All TTS backends failed.")
-                    raise openai_err
+                print(f"[TTS ERROR] Edge and Azure TTS backends failed; OpenAI fallback is disabled.")
+                raise azure_err
 
     if audio:
         cache.set(cache_key, audio)

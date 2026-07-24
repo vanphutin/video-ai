@@ -7,6 +7,7 @@ export interface UploadParams {
   audioOnly: boolean
   ttsEngine: string
   ttsVoice: string | null
+  bgVolume?: number
 }
 
 export async function uploadFiles(params: UploadParams): Promise<ProcessResponse> {
@@ -19,6 +20,9 @@ export async function uploadFiles(params: UploadParams): Promise<ProcessResponse
   form.append('tts_engine', params.ttsEngine)
   if (params.ttsVoice) {
     form.append('tts_voice', params.ttsVoice)
+  }
+  if (params.bgVolume !== undefined) {
+    form.append('bg_volume', String(params.bgVolume))
   }
 
   return apiFetch<ProcessResponse>('/api/upload', {

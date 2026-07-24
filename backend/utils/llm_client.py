@@ -13,7 +13,7 @@ def get_llm_client_and_model(exclude_providers: list = None):
     Returns the appropriate LLM client, model name, and provider name.
     Priority order:
       1. OpenAI (if OPENAI_API_KEY configured)
-      2. Groq (if GROQ_API_KEY configured) as fallback
+      2. Groq, then Gemini as fallbacks
     """
     if exclude_providers is None:
         exclude_providers = []

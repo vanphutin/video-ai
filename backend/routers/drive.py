@@ -589,7 +589,8 @@ async def process_drive_job(
     pm: ProgressManager,
     audio_only: bool = False,
     tts_engine: str = "edge",
-    tts_voice: str = None
+    tts_voice: str = None,
+    bg_volume: float = 0.0
 ):
     """Background task to process files from Google Drive"""
     try:
@@ -692,7 +693,8 @@ async def process_drive_job(
             mode="drive",
             tts_engine=tts_engine,
             tts_voice=tts_voice,
-            srt_hash=srt_hash
+            srt_hash=srt_hash,
+            bg_volume=bg_volume
         )
         job_repository.save_metadata(job_id, metadata)
         
@@ -705,7 +707,8 @@ async def process_drive_job(
             tts_cache=tts_cache,
             audio_only=audio_only,
             tts_engine=tts_engine,
-            tts_voice=tts_voice
+            tts_voice=tts_voice,
+            bg_volume=bg_volume
         )
     
     except asyncio.CancelledError:
@@ -717,8 +720,8 @@ async def process_drive_job(
         await pm.update(job_id, 0, f"Google Drive error: {str(e)}", status="error")
     finally:
         pm.unregister_task(job_id)
-
-
+ 
+ 
 @router.post("/process", response_model=ProcessResponse, name="Process Drive Files")
 async def process_drive_files(
     req: DriveProcessRequest
@@ -726,27 +729,43 @@ async def process_drive_files(
     """Process video and SRT files from Google Drive"""
     try:
         import uuid
+        import json
+        from models.domain import JobMetadata
+        from repositories.job_repository import JobRepository
+        from config.constants import TEMP_DIR
+        
         job_id = str(uuid.uuid4())
+        job_repository = JobRepository(TEMP_DIR)
         
-        logger.info(f"Starting Google Drive job: {job_id}")
-        await progress_manager.update(job_id, 0, MSG_INITIALIZING, status="processing")
+        logger.info(f"Queueing Google Drive job: {job_id}")
         
-        # Start asynchronous task and register it for cancellation support
-        task = asyncio.create_task(
-            process_drive_job(
-                job_id,
-                req.video_id_or_url,
-                req.srt_id_or_url,
-                req.source_type.value,
-                progress_manager,
-                req.audio_only,
-                req.tts_engine,
-                req.tts_voice
-            )
+        metadata = JobMetadata(
+            job_id=job_id,
+            video_path=None,
+            srt_path="",
+            video_filename="video.mp4" if not req.audio_only else None,
+            srt_filename="subtitle.srt",
+            audio_only=req.audio_only,
+            mode="drive",
+            tts_engine=req.tts_engine,
+            tts_voice=req.tts_voice,
+            srt_hash="",
+            bg_volume=req.bg_volume or 0.0
         )
-        progress_manager.register_task(job_id, task)
         
-        return ProcessResponse(job_id=job_id, status="processing")
+        request_params = json.dumps({
+            "video_id_or_url": req.video_id_or_url,
+            "srt_id_or_url": req.srt_id_or_url,
+            "source_type": req.source_type.value,
+            "custom_preserved_terms": req.custom_preserved_terms
+        })
+        
+        # Save metadata with pending status
+        job_repository.save_metadata(job_id, metadata, status="pending", request_params=request_params)
+        # Set initial status to pending
+        await progress_manager.update(job_id, 0, "Đang chờ trong hàng đợi...", status="pending")
+        
+        return ProcessResponse(job_id=job_id, status="pending")
     except Exception as e:
         logger.error(f"Drive process error: {e}", exc_info=True)
         raise GoogleDriveException(str(e))

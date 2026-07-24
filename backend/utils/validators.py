@@ -29,7 +29,12 @@ def file_exists(file_path: str) -> bool:
 
 def is_vietnamese_srt(file_path: str) -> bool:
     """Detect if SRT file is Vietnamese based on filename"""
-    from config.constants import VIETNAMESE_SRT_SUFFIXES
-    file_name = Path(file_path).name.lower()
-    base_name = Path(file_path).stem.lower()
-    return any(suffix in file_name for suffix in VIETNAMESE_SRT_SUFFIXES) or base_name in ('vi', 'vn')
+    path = Path(file_path)
+    if path.suffix.lower() != SRT_FORMAT:
+        return False
+
+    # Match language markers only at the end of the stem. A substring check
+    # incorrectly classified names such as ``youtube_video.en.srt`` as
+    # Vietnamese because ``video`` begins with ``vi``.
+    base_name = path.stem.lower()
+    return base_name in {"vi", "vn"} or base_name.endswith(("_vi", "_vn", ".vi", ".vn"))

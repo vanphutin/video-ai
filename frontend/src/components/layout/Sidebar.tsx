@@ -1,6 +1,7 @@
 import { Link, useLocation } from 'react-router-dom'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faHouse, faClockRotateLeft, faGear, faCloud } from '@fortawesome/free-solid-svg-icons'
+import { faYoutube } from '@fortawesome/free-brands-svg-icons'
 import type { IconDefinition } from '@fortawesome/fontawesome-svg-core'
 import { useJobStore } from '../../stores/jobStore'
 
@@ -14,6 +15,7 @@ interface NavItem {
 const NAV_ITEMS: NavItem[] = [
   { path: '/', label: 'Home', icon: faHouse },
   { path: '/drive', label: 'Drive', icon: faCloud },
+  { path: '/youtube', label: 'YouTube', icon: faYoutube },
   { path: '/history', label: 'History', icon: faClockRotateLeft, showBadge: true },
   { path: '/settings', label: 'Settings', icon: faGear },
 ]

@@ -19,8 +19,8 @@ import { TTSVoiceSelector } from '../components/TTSVoiceSelector'
 import { ProgressCard } from '../components/ProgressCard'
 import { QueuePanel } from '../components/QueuePanel'
 import { LearningHub } from '../components/LearningHub'
-import { Spinner } from '../components/ui/Spinner'
 import { Modal } from '../components/ui/Modal'
+import { ITTermsDrawer } from '../components/learning/ITTermsDrawer'
 import { useCourseStore, lessonKey } from '../stores/courseStore'
 import { useJobStore } from '../stores/jobStore'
 import { useLearnStore } from '../stores/learnStore'
@@ -73,6 +73,7 @@ export function CourseStudyPage() {
   const [resultAudioOnly, setResultAudioOnly] = useState(false)
   const [learningOpen, setLearningOpen] = useState(false)
   const [startSessionOpen, setStartSessionOpen] = useState(false)
+  const [termsDrawerOpen, setTermsDrawerOpen] = useState(false)
   const [focusMode, setFocusMode] = useState(false)
   const [changeVoiceOpen, setChangeVoiceOpen] = useState(false)
   const [voiceChanging, setVoiceChanging] = useState(false)
@@ -293,7 +294,7 @@ export function CourseStudyPage() {
     }
   }
 
-  async function handleProcessLesson() {
+  async function handleProcessLesson(customTerms?: string[]) {
     if (!active) return
     if (!active.lesson.srt_id) {
       toast.error('This lesson has no SRT file')
@@ -308,6 +309,7 @@ export function CourseStudyPage() {
         audio_only: audioOnly,
         tts_engine: ttsEngine,
         tts_voice: ttsVoice,
+        custom_preserved_terms: customTerms,
       })
       completionHandled.current.delete(response.job_id)
       jobStore.startJob(response.job_id)
@@ -482,7 +484,64 @@ export function CourseStudyPage() {
   }
 
   if (course.loading && course.chapters.length === 0) {
-    return <div className="flex justify-center py-20"><Spinner size="lg" /></div>
+    return (
+      <div className="course-study-page min-h-screen p-6 space-y-6 bg-transparent">
+        {/* Header Skeleton */}
+        <header className="flex justify-between items-center pb-4 border-b border-white/10 animate-pulse">
+          <div className="space-y-2">
+            <div className="h-4 w-24 bg-white/10 rounded-full" />
+            <div className="h-8 w-64 bg-white/10 rounded-lg" />
+            <div className="h-3 w-40 bg-white/10 rounded-full" />
+          </div>
+          <div className="flex gap-2">
+            <div className="h-10 w-24 bg-white/10 rounded-lg" />
+            <div className="h-10 w-20 bg-white/10 rounded-lg" />
+          </div>
+        </header>
+
+        {/* Layout Skeleton */}
+        <div className="grid grid-cols-[360px_1fr] gap-6 flex-1 h-[calc(100vh-180px)]">
+          {/* Sidebar Skeleton */}
+          <aside className="rounded-xl border border-white/10 bg-white/5 p-4 space-y-4 animate-pulse">
+            <div className="h-6 w-1/3 bg-white/10 rounded-lg" />
+            <div className="space-y-3">
+              {[1, 2, 3, 4, 5, 6].map((i) => (
+                <div key={i} className="flex items-center gap-3 p-3 rounded-lg bg-white/5 border border-white/5">
+                  <div className="h-4 w-4 bg-white/10 rounded-full" />
+                  <div className="h-4 w-4 bg-white/10 rounded" />
+                  <div className="flex-1 space-y-2">
+                    <div className="h-3.5 w-3/4 bg-white/10 rounded-full" />
+                    <div className="h-2.5 w-1/2 bg-white/10 rounded-full" />
+                  </div>
+                </div>
+              ))}
+            </div>
+          </aside>
+
+          {/* Main Content Skeleton */}
+          <main className="rounded-xl border border-white/10 bg-white/5 p-6 space-y-6 animate-pulse">
+            <div className="space-y-3">
+              <div className="h-4 w-32 bg-white/10 rounded-full" />
+              <div className="h-8 w-[450px] bg-white/10 rounded-lg" />
+              <div className="h-3.5 w-60 bg-white/10 rounded-full" />
+            </div>
+
+            {/* Simulated Player Box */}
+            <div className="aspect-video w-full max-h-[420px] rounded-xl bg-white/5 border border-white/10 flex items-center justify-center">
+              <div className="h-16 w-16 rounded-full bg-white/10 flex items-center justify-center">
+                <div className="h-0 w-0 border-t-8 border-t-transparent border-l-[14px] border-l-white/40 border-b-8 border-b-transparent translate-x-0.5" />
+              </div>
+            </div>
+
+            <div className="flex gap-3 pt-2">
+              <div className="h-10 w-32 bg-white/10 rounded-lg" />
+              <div className="h-10 w-32 bg-white/10 rounded-lg" />
+              <div className="h-10 w-40 bg-white/10 rounded-lg" />
+            </div>
+          </main>
+        </div>
+      </div>
+    )
   }
 
   return (
@@ -681,6 +740,7 @@ export function CourseStudyPage() {
                     message={activeJob.message}
                     status={activeJob.status}
                     audioOnly={audioOnly}
+                    logs={activeJob.logs}
                     onCancel={() => jobStore.cancelJob(activeJob.job_id)}
                     onDownload={() => jobStore.downloadJob(activeJob.job_id, audioOnly)}
                     onLearn={() => setLearningOpen(true)}
@@ -799,21 +859,34 @@ export function CourseStudyPage() {
 
           <TTSVoiceSelector engine={ttsEngine} voice={ttsVoice} onEngineChange={setTtsEngine} onVoiceChange={setTtsVoice} />
 
-          <div className="course-modal-actions flex justify-end gap-2">
-            <button type="button" onClick={() => setStartSessionOpen(false)} className={BTN}>
-              Cancel
-            </button>
+          <div className="course-modal-actions flex justify-between items-center gap-2">
             <button
               type="button"
               onClick={() => {
                 setStartSessionOpen(false)
-                void handleProcessLesson()
+                setTermsDrawerOpen(true)
               }}
-              className={`${BTN} primary`}
+              className="rounded-lg px-3 py-2 text-sm font-semibold transition-all hover:bg-white/5 text-sky-400 border border-sky-500/20"
               disabled={!canProcess || !!processingJobId}
             >
-              Start session
+              Review technical terms
             </button>
+            <div className="flex gap-2">
+              <button type="button" onClick={() => setStartSessionOpen(false)} className={BTN}>
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setStartSessionOpen(false)
+                  void handleProcessLesson()
+                }}
+                className={`${BTN} primary`}
+                disabled={!canProcess || !!processingJobId}
+              >
+                Start session
+              </button>
+            </div>
           </div>
         </div>
       </Modal>
@@ -852,6 +925,20 @@ export function CourseStudyPage() {
           </div>
         </div>
       </Modal>
+
+      {active && (
+        <ITTermsDrawer
+          open={termsDrawerOpen}
+          onClose={() => setTermsDrawerOpen(false)}
+          videoName={active.lesson.video_name}
+          videoId={active.lesson.video_id}
+          srtId={active.lesson.srt_id || ''}
+          sourceType="explorer"
+          onConfirm={(customTerms) => {
+            void handleProcessLesson(customTerms)
+          }}
+        />
+      )}
     </div>
   )
 }

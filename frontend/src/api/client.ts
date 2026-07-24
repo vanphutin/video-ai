@@ -39,8 +39,8 @@ export async function apiFetch<T>(
       body = await response.text().catch(() => null)
     }
     const message =
-      typeof body === 'object' && body !== null && 'detail' in body
-        ? String((body as Record<string, unknown>).detail)
+      typeof body === 'object' && body !== null
+        ? String((body as Record<string, unknown>).detail || (body as Record<string, unknown>).error || `HTTP ${response.status}`)
         : `HTTP ${response.status}`
     throw new ApiError(message, response.status, body)
   }

@@ -1,29 +1,70 @@
 @import "tailwindcss";
 
 :root {
-  --bg-base:        #090b10;
-  --bg-surface:     #151924;
-  --bg-elevated:    #202638;
-  --bg-raised:      #2a3046;
-  --border:         #30384f;
-  --border-subtle:  #202638;
-  --text-primary:   #f4f7fb;
+  /* HSL base tokens */
+  --h-primary: 228;
+  --s-primary: 28%;
+  
+  --bg-base-hsl: var(--h-primary) var(--s-primary) 5%;
+  --bg-surface-hsl: var(--h-primary) var(--s-primary) 10%;
+  --bg-elevated-hsl: var(--h-primary) var(--s-primary) 15%;
+  --bg-raised-hsl: var(--h-primary) var(--s-primary) 20%;
+  
+  --bg-base: hsl(var(--bg-base-hsl));
+  --bg-surface: hsl(var(--bg-surface-hsl));
+  --bg-elevated: hsl(var(--bg-elevated-hsl));
+  --bg-raised: hsl(var(--bg-raised-hsl));
+  
+  /* Primary Accent HSL (Indigo-Purple) */
+  --accent-h: 245;
+  --accent-s: 85%;
+  --accent-l: 66%;
+  
+  --accent: hsl(var(--accent-h) var(--accent-s) var(--accent-l));
+  --accent-hover: hsl(var(--accent-h) var(--accent-s) calc(var(--accent-l) + 6%));
+  --accent-subtle: hsla(var(--accent-h), var(--accent-s), var(--accent-l), 0.12);
+  
+  /* Functional Colors HSL */
+  --green-h: 162;
+  --green-s: 74%;
+  --green-l: 46%;
+  --green: hsl(var(--green-h) var(--green-s) var(--green-l));
+  --green-subtle: hsla(var(--green-h), var(--green-s), var(--green-l), 0.12);
+  
+  --red-h: 0;
+  --red-s: 100%;
+  --red-l: 72%;
+  --red: hsl(var(--red-h) var(--red-s) var(--red-l));
+  --red-subtle: hsla(var(--red-h), var(--red-s), var(--red-l), 0.12);
+  
+  --yellow-h: 45;
+  --yellow-s: 93%;
+  --yellow-l: 62%;
+  --yellow: hsl(var(--yellow-h) var(--yellow-s) var(--yellow-l));
+  --yellow-subtle: hsla(var(--yellow-h), var(--yellow-s), var(--yellow-l), 0.12);
+  
+  --blue-h: 206;
+  --blue-s: 90%;
+  --blue-l: 70%;
+  --blue: hsl(var(--blue-h) var(--blue-s) var(--blue-l));
+  --blue-subtle: hsla(var(--blue-h), var(--blue-s), var(--blue-l), 0.12);
+  
+  /* Borders and text */
+  --border: hsl(var(--h-primary) var(--s-primary) 22%);
+  --border-subtle: hsl(var(--h-primary) var(--s-primary) 15%);
+  
+  --text-primary: #f4f7fb;
   --text-secondary: #b7c2d4;
-  --text-muted:     #6d7890;
-  --accent:         #6d6ff5;
-  --accent-hover:   #8587ff;
-  --accent-subtle:  rgba(109,111,245,0.17);
-  --green:          #20c997;
-  --green-subtle:   rgba(32,201,151,0.16);
-  --red:            #ff7373;
-  --red-subtle:     rgba(255,115,115,0.16);
-  --yellow:         #f7c948;
-  --yellow-subtle:  rgba(247,201,72,0.16);
-  --blue:           #4dabf7;
-  --blue-subtle:    rgba(77,171,247,0.16);
-  --shadow-soft:    0 18px 50px rgba(0,0,0,0.28);
-  --shadow-lift:    0 14px 36px rgba(0,0,0,0.34);
-  --ring:           0 0 0 3px rgba(109,111,245,0.24);
+  --text-muted: #6d7890;
+  
+  /* Glassmorphism styling helpers */
+  --glass-bg: rgba(15, 19, 36, 0.65);
+  --glass-border: rgba(255, 255, 255, 0.07);
+  --glass-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.35);
+  
+  --shadow-soft: 0 18px 50px rgba(0,0,0,0.28);
+  --shadow-lift: 0 14px 36px rgba(0,0,0,0.34);
+  --ring: 0 0 0 3px hsla(var(--accent-h), var(--accent-s), var(--accent-l), 0.25);
 }
 
 *, *::before, *::after { box-sizing: border-box; }
@@ -34,8 +75,8 @@ body {
   margin: 0;
   min-width: 320px;
   background:
-    linear-gradient(140deg, rgba(109,111,245,0.08), transparent 32%),
-    linear-gradient(220deg, rgba(32,201,151,0.06), transparent 35%),
+    radial-gradient(circle at 10% 20%, rgba(109, 111, 245, 0.08) 0%, transparent 40%),
+    radial-gradient(circle at 90% 80%, rgba(32, 201, 151, 0.06) 0%, transparent 40%),
     var(--bg-base);
   background-attachment: fixed;
   color: var(--text-primary);
@@ -106,6 +147,25 @@ a:focus-visible {
   background: color-mix(in srgb, var(--bg-surface) 88%, black);
   border: 1px solid var(--border);
   box-shadow: var(--shadow-soft);
+}
+
+/* Premium Glassmorphic Helpers */
+.glass-panel {
+  background: var(--glass-bg);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-shadow);
+}
+
+.glass-panel-hover {
+  transition: background 160ms ease, border-color 160ms ease, box-shadow 160ms ease, transform 160ms ease;
+}
+
+.glass-panel-hover:hover {
+  background: rgba(21, 25, 36, 0.75);
+  border-color: rgba(255, 255, 255, 0.12);
+  box-shadow: 0 12px 40px 0 rgba(0, 0, 0, 0.45);
 }
 
 @keyframes page-in {

@@ -1,0 +1,19 @@
+{
+  "manifest_version": 3,
+  "name": "YouTube Vietnamese Audio (Local)",
+  "version": "0.2.0",
+  "description": "Tạo và phát audio tiếng Việt trên YouTube bằng backend video-sub-ai chạy local.",
+  "permissions": ["storage"],
+  "host_permissions": [
+    "http://localhost/*",
+    "http://127.0.0.1/*"
+  ],
+  "content_scripts": [
+    {
+      "matches": ["https://www.youtube.com/*"],
+      "js": ["content.js"],
+      "css": ["content.css"],
+      "run_at": "document_idle"
+    }
+  ]
+}

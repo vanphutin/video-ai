@@ -274,12 +274,41 @@ class GoogleDriveManager:
         creds = cls.get_credentials()
         if not creds or not creds.valid:
             raise PermissionError("User is not authenticated with Google Drive")
-            
-        service = build('drive', 'v3', credentials=creds)
-        
-        request = service.files().get_media(fileId=file_id)
-        with open(destination, 'wb') as f:
-            downloader = MediaIoBaseDownload(f, request)
-            done = False
-            while done is False:
-                status, done = downloader.next_chunk()
+
+        # Network reads from Drive can time out on large videos. Download to a
+        # temporary sibling file and retry the complete transfer so callers
+        # never see a truncated destination as a successful download.
+        partial_destination = f"{destination}.part"
+        max_attempts = 3
+
+        for attempt in range(1, max_attempts + 1):
+            try:
+                if os.path.exists(partial_destination):
+                    os.remove(partial_destination)
+
+                service = build('drive', 'v3', credentials=creds)
+                request = service.files().get_media(fileId=file_id)
+                with open(partial_destination, 'wb') as f:
+                    downloader = MediaIoBaseDownload(
+                        f,
+                        request,
+                        chunksize=8 * 1024 * 1024,
+                    )
+                    done = False
+                    while not done:
+                        _, done = downloader.next_chunk(num_retries=3)
+
+                os.replace(partial_destination, destination)
+                return
+            except (TimeoutError, OSError) as exc:
+                if os.path.exists(partial_destination):
+                    os.remove(partial_destination)
+                if attempt >= max_attempts:
+                    raise
+
+                delay = 2 ** (attempt - 1)
+                print(
+                    f"[DRIVE] Download timed out for file {file_id}; "
+                    f"retrying in {delay}s ({attempt}/{max_attempts - 1}): {exc}"
+                )
+                time.sleep(delay)

@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 from utils.llm_client import get_llm_client_and_model
 from services.it_term_discovery import GLOSSARY_VERSION, compute_terms_hash, discover_it_terms
+from utils.decorators import retry_with_backoff
 
 # Path to terms json
 IT_TERMS_PATH = Path(__file__).parent.parent / "config" / "it_terms.json"
@@ -92,6 +93,31 @@ SHORT_ENGLISH_TRANSLATION_FIXES = {
     "bye bye": "Tạm biệt.",
     "goodbye": "Tạm biệt.",
 }
+
+
+def _is_rate_limit_error(exc: Exception) -> bool:
+    message = str(exc).lower()
+    return (
+        "429" in message
+        or "rate limit" in message
+        or "rate_limit_exceeded" in message
+    )
+
+
+def _is_provider_access_error(exc: Exception) -> bool:
+    """Detect errors that retrying with the same provider cannot resolve."""
+    message = str(exc).lower()
+    return any(marker in message for marker in (
+        "permissiondenied",
+        "permission denied",
+        "request was blocked",
+        "your request was blocked",
+        "unauthorized",
+        "deploymentnotfound",
+        "error code: 401",
+        "error code: 403",
+        "error code: 404",
+    ))
 
 import tempfile
 
@@ -362,11 +388,53 @@ def validate_preserved_terms(source_text: str, translated_text: str, preserve_te
             continue
         if plural_fallback and plural_fallback in output_lower:
             continue
+
+        # Check word-by-word matching for multi-word terms (e.g. 'microservice' vs 'microservices')
+        words = [w for w in re.findall(r"\w+", term_lower) if len(w) > 2]
+        if words:
+            all_words_present = True
+            for w in words:
+                pattern = rf"\b{re.escape(w)}s?\b" if not w.endswith("s") else rf"\b{re.escape(w[:-1])}s?\b"
+                if not re.search(pattern, output_lower):
+                    all_words_present = False
+                    break
+            if all_words_present:
+                continue
+
         missing.append(term)
 
     if missing:
         return f"missing preserved IT terms: {missing[:5]}"
     return None
+
+
+def restore_missing_preserved_terms(
+    source_text: str,
+    translated_text: str,
+    preserve_terms: list[str],
+) -> str:
+    """Keep a usable Vietnamese line when the LLM accidentally drops an IT term.
+
+    Placeholders normally preserve terms in-place. Some providers occasionally
+    omit a placeholder altogether; appending only the missing source terms is a
+    safer deterministic repair than rejecting the line and falling back to the
+    original English subtitle.
+    """
+    required_terms = find_terms_in_text(source_text, preserve_terms)
+    if not required_terms:
+        return translated_text
+
+    missing_terms = []
+    for term in required_terms:
+        if validate_preserved_terms(term, translated_text, [term]):
+            missing_terms.append(term)
+
+    if not missing_terms:
+        return translated_text
+
+    suffix = ", ".join(missing_terms)
+    base = (translated_text or "").rstrip(" .,!?:;")
+    return f"{base} ({suffix})" if base else suffix
 
 
 def parse_indexed_translation_line(line: str) -> tuple[int, str] | None:
@@ -565,6 +633,21 @@ def save_translations_to_cache(translations: Dict[str, str], lang_pair: str):
                     VALUES (?, ?, ?, ?)
                 """, (src_hash, lang_pair, src_text, trans_text))
             conn.commit()
+
+            # Evict old translations if table size exceeds 50,000 (LRU Cache Eviction policy)
+            cursor.execute("SELECT COUNT(*) FROM translation_cache")
+            count = cursor.fetchone()[0]
+            if count > 50000:
+                excess = count - 50000
+                cursor.execute("""
+                    DELETE FROM translation_cache 
+                    WHERE (src_hash, lang_pair) IN (
+                        SELECT src_hash, lang_pair FROM translation_cache 
+                        ORDER BY created_at ASC 
+                        LIMIT ?
+                    )
+                """, (excess,))
+                conn.commit()
     except Exception as e:
         print(f"[AI REWRITER] Failed to save translations to cache: {e}")
 
@@ -635,6 +718,7 @@ OUTPUT:
 """
 
 
+@retry_with_backoff(retries=3, backoff_in_seconds=1)
 async def rewrite_subtitles(subtitles: List[Dict], pm, job_id: str) -> tuple[List[Dict], Dict[str, Any]]:
     """Rewrite subtitles using dynamic LLM (OpenAI or Groq) - handles both VI->EN terms and EN->VI translation"""
     
@@ -659,16 +743,56 @@ async def rewrite_subtitles(subtitles: List[Dict], pm, job_id: str) -> tuple[Lis
     if topic != "general" and topic not in topics:
         await extract_and_save_new_topic(topic, sample_sub_text)
         
+    # Check for custom preserved terms in database job record
+    custom_preserved_terms = None
+    try:
+        from core.database import get_db_connection
+        import json
+        with get_db_connection() as conn:
+            cursor = conn.cursor()
+            cursor.execute("SELECT request_params FROM jobs WHERE id = ?", (job_id,))
+            row = cursor.fetchone()
+            if row and row["request_params"]:
+                params_dict = json.loads(row["request_params"])
+                custom_preserved_terms = params_dict.get("custom_preserved_terms")
+    except Exception as e:
+        print(f"[AI REWRITER] Failed to check for custom preserved terms: {e}")
+
     topic_mapping, topic_preserve = load_it_terms_for_topic(topic)
-    glossary = await discover_it_terms(video_filename, subtitles, topic)
-    topic_mapping.update(glossary.get("bad_translation_mapping", {}))
-    preserve_terms = build_preserve_terms(topic_mapping, [
-        *topic_preserve,
-        *glossary.get("preserved_terms", []),
-    ])
-    glossary["preserved_terms"] = preserve_terms
-    glossary["detected_terms"] = preserve_terms
-    glossary["terms_hash"] = compute_terms_hash(preserve_terms)
+    
+    if isinstance(custom_preserved_terms, list):
+        print(f"[AI REWRITER] Using custom user preserved terms: {custom_preserved_terms}")
+        preserve_terms = build_preserve_terms(topic_mapping, [
+            *topic_preserve,
+            *custom_preserved_terms,
+        ])
+        
+        from services.it_term_discovery import detect_terms_local
+        local_glossary = detect_terms_local(video_filename, subtitles)
+        source_hash = local_glossary.get("source_hash", "")
+        
+        glossary = {
+            "glossary_version": "custom",
+            "source_hash": source_hash,
+            "terms_hash": compute_terms_hash(preserve_terms),
+            "detected_terms": preserve_terms,
+            "preserved_terms": preserve_terms,
+            "bad_translation_mapping": topic_mapping,
+            "context_rules": {},
+            "ai_terms_used": False
+        }
+    else:
+        if pm and job_id:
+            await pm.update(job_id, 22, "Đang phân tích thuật ngữ IT bằng AI...")
+        glossary = await discover_it_terms(video_filename, subtitles, topic)
+        topic_mapping.update(glossary.get("bad_translation_mapping", {}))
+        preserve_terms = build_preserve_terms(topic_mapping, [
+            *topic_preserve,
+            *glossary.get("preserved_terms", []),
+        ])
+        glossary["preserved_terms"] = preserve_terms
+        glossary["detected_terms"] = preserve_terms
+        glossary["terms_hash"] = compute_terms_hash(preserve_terms)
     
     client, model, provider = get_llm_client_and_model()
     
@@ -746,6 +870,8 @@ async def rewrite_subtitles(subtitles: List[Dict], pm, job_id: str) -> tuple[Lis
             return cached_subtitles, metadata
             
         print(f"[AI REWRITER] Cache hit: {len(cached_subtitles)}/{len(subtitles)} subtitles. Translating {len(uncached_subtitles)} remaining subtitles.")
+        if pm and job_id:
+            await pm.update(job_id, 25, f"Đang dịch {len(uncached_subtitles)} phụ đề bằng AI ({provider.upper()})...")
         
         batch_size = TRANSLATION_BATCH_SIZE
         batches = [uncached_subtitles[i:i + batch_size] for i in range(0, len(uncached_subtitles), batch_size)]
@@ -899,9 +1025,18 @@ OUTPUT:
             def clean_and_validate_translation(original: Dict, raw_text: str) -> tuple[str | None, str | None]:
                 cleaned_text = raw_text.strip()
                 cleaned_text = restore_it_terms(cleaned_text, placeholder_map)
+                # Dọn dẹp các placeholder tag dư thừa nếu có
+                cleaned_text = re.sub(r"__IT_TERM_\d+__", "", cleaned_text)
+                cleaned_text = re.sub(r"\s+", " ", cleaned_text).strip()
                 # Luôn áp dụng hậu xử lý bằng từ điển để ép toàn bộ các thuật ngữ IT tiếng Việt lỡ bị dịch sai quay lại tiếng Anh.
                 final_text = auto_replace_it_terms(cleaned_text, topic_mapping)
                 final_text = normalize_short_translation(final_text)
+                if detected_lang == "en":
+                    final_text = restore_missing_preserved_terms(
+                        original["text"],
+                        final_text,
+                        preserve_terms,
+                    )
                 validation_error = validate_translated_line(
                     original["text"],
                     final_text,
@@ -937,14 +1072,15 @@ OUTPUT:
 """
                 repaired = []
                 for repair_attempt in range(2):
+                    current_provider = "LLM"
                     try:
-                        current_client, current_model, current_provider = get_llm_client_and_model(exclude_providers)
-                        print(
-                            f"[AI REWRITER] Repairing {len(missing_indexes)} invalid/missing subtitles "
-                            f"for batch {batch_idx} via {current_provider.upper()} "
-                            f"(attempt {repair_attempt + 1}/2)..."
-                        )
                         async with llm_semaphore:
+                            current_client, current_model, current_provider = get_llm_client_and_model(exclude_providers)
+                            print(
+                                f"[AI REWRITER] Repairing {len(missing_indexes)} invalid/missing subtitles "
+                                f"for batch {batch_idx} via {current_provider.upper()} "
+                                f"(attempt {repair_attempt + 1}/2)..."
+                            )
                             resp = await asyncio.to_thread(
                                 current_client.chat.completions.create,
                                 model=current_model,
@@ -981,16 +1117,31 @@ OUTPUT:
                             return repaired
                     except Exception as repair_err:
                         print(f"[AI REWRITER] Repair attempt failed for batch {batch_idx}: {repair_err}")
+                        if (_is_rate_limit_error(repair_err) or _is_provider_access_error(repair_err)) and current_provider not in exclude_providers:
+                            exclude_providers.append(current_provider)
+                            print(
+                                f"[AI REWRITER] {current_provider.upper()} is unavailable for this request; "
+                                "switching remaining repair requests to a fallback provider."
+                            )
                     await asyncio.sleep(1)
 
                 return repaired
 
             for attempt in range(max_retries):
+                current_provider = "LLM"
                 try:
-                    current_client, current_model, current_provider = get_llm_client_and_model(exclude_providers)
-                    print(f"[AI REWRITER] Calling {current_provider.upper()} API (batch {batch_idx}, attempt {attempt+1}/{max_retries})...")
-                    
                     async with llm_semaphore:
+                        # Select the provider only after acquiring a request slot. This
+                        # lets queued batches observe a provider excluded by an earlier
+                        # 429 instead of all capturing the same rate-limited client.
+                        current_client, current_model, current_provider = get_llm_client_and_model(exclude_providers)
+                        if pm and job_id:
+                            await pm.update(
+                                job_id,
+                                25 + int((completed_batches / total_batches) * 15),
+                                f"Đang dịch nhóm {batch_idx}/{total_batches} ({len(batch)} câu) qua {current_provider.upper()} ({current_model})..."
+                            )
+                        print(f"[AI REWRITER] Calling {current_provider.upper()} API (batch {batch_idx}, attempt {attempt+1}/{max_retries})...")
                         resp = await asyncio.to_thread(
                             current_client.chat.completions.create,
                             model=current_model,
@@ -1008,16 +1159,23 @@ OUTPUT:
                     break
                     
                 except Exception as e:
-                    try:
-                        _, _, failed_provider = get_llm_client_and_model(exclude_providers)
-                    except Exception:
-                        failed_provider = "LLM"
+                    failed_provider = current_provider
                         
                     print(f"[AI REWRITER] ERROR: {failed_provider.upper()} API error batch {batch_idx} (attempt {attempt+1}): {e}")
                     
-                    error_msg = str(e).lower()
-                    if "deploymentnotfound" in error_msg or "not found" in error_msg or "404" in error_msg or "unauthorized" in error_msg or "401" in error_msg:
+                    if _is_rate_limit_error(e):
+                        print(
+                            f"[AI REWRITER] WARNING: {failed_provider.upper()} reached its rate limit. "
+                            "Switching queued and retry requests to a fallback provider."
+                        )
+                        if failed_provider not in exclude_providers:
+                            exclude_providers.append(failed_provider)
+                    elif _is_provider_access_error(e):
                         print(f"[AI REWRITER] WARNING: Permanent error with {failed_provider.upper()}. Excluding from future attempts.")
+                        if failed_provider not in exclude_providers:
+                            exclude_providers.append(failed_provider)
+                    else:
+                        print(f"[AI REWRITER] WARNING: API error ({e}) with {failed_provider.upper()}. Switching to fallback provider.")
                         if failed_provider not in exclude_providers:
                             exclude_providers.append(failed_provider)
                             
@@ -1110,15 +1268,17 @@ OUTPUT:
                     missing_indexes = sorted(idx for idx in missing_indexes if idx not in repaired_indexes)
 
             if detected_lang == "en" and missing_indexes:
-                details = []
-                if missing_indexes:
-                    details.append(f"missing indexes: {missing_indexes[:10]}")
-                if validation_errors:
-                    details.append(f"validation errors: {validation_errors[:5]}")
-                raise RuntimeError(
-                    f"Invalid Vietnamese translation output for batch {batch_idx}; "
-                    + "; ".join(details)
-                )
+                print(f"[AI REWRITER] WARNING: {len(missing_indexes)} subtitles failed validation in batch {batch_idx} after repair: {missing_indexes}. Using dictionary fallback for missing lines.")
+                for sub in batch:
+                    if sub["index"] in missing_indexes:
+                        fallback_text = auto_replace_it_terms(sub["text"], topic_mapping)
+                        batch_rewritten.append({
+                            "index": sub["index"],
+                            "text": fallback_text,
+                            "start_ms": sub["start_ms"],
+                            "end_ms": sub["end_ms"]
+                        })
+                batch_rewritten.sort(key=lambda x: x["index"])
 
             if detected_lang != "en" and missing_indexes:
                 for sub in batch:

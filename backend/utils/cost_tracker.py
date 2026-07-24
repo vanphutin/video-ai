@@ -30,6 +30,12 @@ MODEL_PRICES = {
 DATA_DIR = Path(__file__).parent.parent / "data"
 USAGE_FILE = DATA_DIR / "ai_usage.json"
 KEYS_FILE = DATA_DIR / "custom_keys.json"
+SUPPORTED_API_KEYS = {
+    "OPENAI_API_KEY",
+    "OPENAI_ADMIN_KEY",
+    "GROQ_API_KEY",
+    "GEMINI_API_KEY",
+}
 
 def ensure_data_dir():
     """Ensure data folder exists"""
@@ -41,7 +47,12 @@ def load_custom_keys() -> Dict[str, str]:
     if KEYS_FILE.exists():
         try:
             with open(KEYS_FILE, "r", encoding="utf-8") as f:
-                return json.load(f)
+                stored = json.load(f)
+                return {
+                    key: value
+                    for key, value in stored.items()
+                    if key in SUPPORTED_API_KEYS
+                }
         except Exception as e:
             print(f"[COST TRACKER] Error reading custom keys: {e}")
     return {}
@@ -49,11 +60,12 @@ def load_custom_keys() -> Dict[str, str]:
 def save_custom_keys(keys: Dict[str, str]):
     """Save custom API Keys"""
     ensure_data_dir()
-    filtered = {
+    filtered = load_custom_keys()
+    filtered.update({
         k: str(v).strip() for k, v in keys.items()
-        if k in ("OPENAI_API_KEY", "OPENAI_ADMIN_KEY", "GROQ_API_KEY", "GEMINI_API_KEY")
+        if k in SUPPORTED_API_KEYS
         and str(v).strip()
-    }
+    })
     try:
         with open(KEYS_FILE, "w", encoding="utf-8") as f:
             json.dump(filtered, f, indent=2, ensure_ascii=False)

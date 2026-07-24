@@ -1,11 +1,9 @@
-"""Processing status and download router"""
-from pathlib import Path
-from fastapi import APIRouter
+from pathlib import Path
+from fastapi import APIRouter, HTTPException
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 import json
 import sqlite3
 from pydantic import BaseModel
-
 from config.constants import TEMP_DIR
 from core.exceptions import JobNotFoundException, JobNotCompletedException, FileNotReadyException
 from repositories.job_repository import JobRepository
@@ -516,3 +514,79 @@ async def change_voice(job_id: str, request: ChangeVoiceRequest):
     
     logger.info(f"Started voice change process for job {job_id} with voice {request.tts_voice}")
     return {"status": "success", "message": "Đã bắt đầu chuyển đổi giọng đọc"}
+
+
+class TermsDiscoveryRequest(BaseModel):
+    video_id_or_url: str = ""
+    srt_id_or_url: str
+    source_type: str = "link"
+
+@router.post("/discover-terms", name="Discover IT Terms")
+async def discover_terms(req: TermsDiscoveryRequest):
+    """
+    Downloads SRT, parses it, and runs the IT term discovery pipeline
+    returning the list of preserved terms and bad translations.
+    """
+    import tempfile
+    import uuid
+    import asyncio
+    from pathlib import Path
+    from services.drive_service import GoogleDriveManager, extract_file_id, download_public_drive_file
+    from services.srt_parser import parse_srt
+    
+    srt_id = extract_file_id(req.srt_id_or_url)
+    if not srt_id:
+        raise HTTPException(status_code=400, detail="Invalid SRT ID or URL")
+        
+    temp_dir = Path("temp") / "discover_terms"
+    temp_dir.mkdir(parents=True, exist_ok=True)
+    temp_file_path = temp_dir / f"{uuid.uuid4()}.srt"
+    
+    try:
+        if req.source_type == "link":
+            await download_public_drive_file(srt_id, str(temp_file_path))
+        else:
+            await asyncio.to_thread(GoogleDriveManager.download_file_by_id, srt_id, str(temp_file_path))
+            
+        subtitles = parse_srt(str(temp_file_path))
+        
+        sample_sub_text = " ".join([sub['text'] for sub in subtitles[:20]])
+        from services.ai_rewriter import detect_topic
+        topic = detect_topic(req.video_id_or_url or "video.mp4", sample_sub_text)
+        
+        from services.it_term_discovery import detect_terms_local
+        local_glossary = detect_terms_local(req.video_id_or_url or "video.mp4", subtitles)
+        
+        from services.it_term_discovery import _extract_ai_glossary
+        ai_payload = await _extract_ai_glossary(req.video_id_or_url or "video.mp4", subtitles, topic, local_glossary["source_hash"])
+        
+        from services.it_term_discovery import _expand_variants
+        preserved_terms = _expand_variants([
+            *local_glossary["preserved_terms"],
+            *ai_payload.get("preserve_terms", []),
+        ])
+        
+        from services.ai_rewriter import load_it_terms_for_topic, build_preserve_terms
+        topic_mapping, topic_preserve = load_it_terms_for_topic(topic)
+        topic_mapping.update(local_glossary.get("bad_translation_mapping", {}))
+        topic_mapping.update(ai_payload.get("bad_translation_mapping", {}))
+        
+        all_preserved = build_preserve_terms(topic_mapping, [
+            *topic_preserve,
+            *preserved_terms,
+        ])
+        
+        return {
+            "topic": topic,
+            "preserved_terms": all_preserved,
+            "bad_translation_mapping": topic_mapping,
+        }
+    except Exception as e:
+        logger.error(f"Failed to discover terms: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail=str(e))
+    finally:
+        if temp_file_path.exists():
+            try:
+                temp_file_path.unlink()
+            except:
+                pass

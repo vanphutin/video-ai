@@ -29,6 +29,8 @@ def init_db():
                 mode TEXT DEFAULT 'unknown',
                 tts_engine TEXT DEFAULT 'edge',
                 tts_voice TEXT,
+                bg_volume REAL DEFAULT 0.0,
+                request_params TEXT,
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                 updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             )
@@ -68,6 +70,22 @@ def init_db():
         """)
         
         conn.commit()
+
+        # Dynamic column check for bg_volume and request_params (migration support)
+        try:
+            cursor.execute("PRAGMA table_info(jobs)")
+            columns = [row["name"] for row in cursor.fetchall()]
+            if "bg_volume" not in columns:
+                cursor.execute("ALTER TABLE jobs ADD COLUMN bg_volume REAL DEFAULT 0.0")
+                conn.commit()
+                logger.info("Added bg_volume column to jobs table via migration.")
+            if "request_params" not in columns:
+                cursor.execute("ALTER TABLE jobs ADD COLUMN request_params TEXT")
+                conn.commit()
+                logger.info("Added request_params column to jobs table via migration.")
+        except Exception as alter_err:
+            logger.warning(f"Could not verify/alter jobs table for migrations: {alter_err}")
+
         logger.info("Database initialized successfully.")
 
 @contextmanager

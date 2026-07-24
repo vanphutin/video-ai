@@ -16,6 +16,7 @@ export interface QueueItem {
   audioOnly: boolean
   ttsEngine: TTSEngine
   ttsVoice: string | null
+  bgVolume?: number
   jobId?: string | null
   chapterId?: string | null
   // fileData is NOT serialized to storage
@@ -26,4 +27,5 @@ export interface QueueSettings {
   audioOnly: boolean
   ttsEngine: TTSEngine
   ttsVoice: string | null
+  bgVolume: number
 }

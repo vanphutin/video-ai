@@ -12,6 +12,8 @@ class DriveProcessRequest(BaseModel):
     audio_only: bool = Field(default=False, description="Chỉ tạo audio (không merge video)")
     tts_engine: Optional[str] = Field(default="edge", description="Bộ chuyển đổi giọng nói (edge, openai hoặc azure)")
     tts_voice: Optional[str] = Field(default=None, description="Giọng đọc của TTS")
+    bg_volume: Optional[float] = Field(default=0.0, description="Âm lượng nhạc nền/âm thanh gốc (0.0 đến 1.0)")
+    custom_preserved_terms: Optional[list[str]] = Field(default=None, description="Custom terms to preserve during translation")
 
 
 

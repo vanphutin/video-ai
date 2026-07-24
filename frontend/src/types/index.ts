@@ -1,3 +1,4 @@
+
 // --- Jobs ---
 
 export type JobStatus = 'pending' | 'processing' | 'completed' | 'error' | 'cancelled'
@@ -10,6 +11,7 @@ export interface JobProgress {
   message: string
   status: JobStatus
   audio_only?: boolean
+  logs?: string[]
 }
 
 export interface JobHistoryRow {
@@ -72,6 +74,8 @@ export interface DriveProcessRequest {
   audio_only: boolean
   tts_engine: TTSEngine
   tts_voice: string | null
+  bg_volume?: number
+  custom_preserved_terms?: string[]
 }
 
 export interface LessonInfo {

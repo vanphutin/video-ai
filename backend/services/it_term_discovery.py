@@ -3,6 +3,7 @@ import asyncio
 import json
 import os
 import re
+import time
 from pathlib import Path
 from typing import Any, Dict, Iterable, List
 
@@ -212,6 +213,32 @@ def _save_cached_ai_glossary(cache_key: str, payload: Dict[str, Any]) -> None:
     with open(cache_path, "w", encoding="utf-8") as f:
         json.dump(payload, f, ensure_ascii=False, indent=2)
 
+    # Evict old cached files if total size of GLOSSARY_CACHE_DIR exceeds 500MB (524,288,000 bytes)
+    try:
+        files = []
+        total_size = 0
+        for f in GLOSSARY_CACHE_DIR.iterdir():
+            if f.is_file() and f.suffix == ".json":
+                stat = f.stat()
+                total_size += stat.st_size
+                files.append((f, stat.st_mtime))
+        
+        if total_size > 524288000:
+            # Sort files by modification time (oldest first)
+            files.sort(key=lambda x: x[1])
+            for f, mtime in files:
+                if total_size <= 524288000:
+                    break
+                try:
+                    size = f.stat().st_size
+                    f.unlink()
+                    total_size -= size
+                    print(f"[IT TERMS] Evicted old glossary cache file: {f.name}")
+                except Exception as del_err:
+                    print(f"[IT TERMS] Failed to delete cache file {f.name}: {del_err}")
+    except Exception as e:
+        print(f"[IT TERMS] Failed to run LRU cache eviction on glossary cache: {e}")
+
 
 def _parse_json_object(content: str) -> Dict[str, Any]:
     cleaned = (content or "").strip()
@@ -260,33 +287,79 @@ Detected topic:
 Transcript sample:
 {sample}
 """
+    exclude_providers = []
+    max_retries = 3
     try:
-        client, model, provider = get_llm_client_and_model()
-        print(f"[IT TERMS] Extracting dynamic glossary via {provider.upper()} ({model})...")
-        response = await asyncio.to_thread(
-            client.chat.completions.create,
-            model=model,
-            messages=[{"role": "user", "content": prompt}],
-            temperature=0.0,
-            max_tokens=2000,
-        )
-        payload = _parse_json_object(response.choices[0].message.content)
-        normalized = {
-            "preserve_terms": _expand_variants(payload.get("preserve_terms", [])),
-            "bad_translation_mapping": {
-                _normalize_term(k): _normalize_term(v)
-                for k, v in payload.get("bad_translation_mapping", {}).items()
-                if _normalize_term(k) and _normalize_term(v)
-            },
-            "context_rules": payload.get("context_rules", {}),
-            "provider": provider,
-            "model": model,
-        }
-        _save_cached_ai_glossary(cache_key, normalized)
-        return normalized
-    except Exception as exc:
-        print(f"[IT TERMS] Dynamic glossary extraction skipped/failed: {exc}")
-        return {}
+        timeout_seconds = max(10.0, float(os.getenv("IT_GLOSSARY_AI_TIMEOUT_SECONDS", "60")))
+    except ValueError:
+        timeout_seconds = 60.0
+
+    for attempt in range(max_retries):
+        provider = "unavailable"
+        started_at = time.monotonic()
+        try:
+            client, model, provider = get_llm_client_and_model(exclude_providers)
+            print(
+                f"[IT TERMS] Extracting dynamic glossary via {provider.upper()} ({model}) "
+                f"(attempt {attempt+1}/{max_retries}, timeout={timeout_seconds:g}s)...",
+                flush=True,
+            )
+            response = await asyncio.wait_for(
+                asyncio.to_thread(
+                    client.chat.completions.create,
+                    model=model,
+                    messages=[{"role": "user", "content": prompt}],
+                    temperature=0.0,
+                    max_tokens=2000,
+                    timeout=timeout_seconds,
+                ),
+                timeout=timeout_seconds + 5,
+            )
+            payload = _parse_json_object(response.choices[0].message.content)
+            normalized = {
+                "preserve_terms": _expand_variants(payload.get("preserve_terms", [])),
+                "bad_translation_mapping": {
+                    _normalize_term(k): _normalize_term(v)
+                    for k, v in payload.get("bad_translation_mapping", {}).items()
+                    if _normalize_term(k) and _normalize_term(v)
+                },
+                "context_rules": payload.get("context_rules", {}),
+                "provider": provider,
+                "model": model,
+            }
+            _save_cached_ai_glossary(cache_key, normalized)
+            print(
+                f"[IT TERMS] Dynamic glossary completed via {provider.upper()} "
+                f"in {time.monotonic() - started_at:.1f}s.",
+                flush=True,
+            )
+            return normalized
+        except asyncio.TimeoutError:
+            elapsed = time.monotonic() - started_at
+            print(
+                f"[IT TERMS] Dynamic glossary timed out via {provider.upper()} "
+                f"after {elapsed:.1f}s (limit={timeout_seconds:g}s).",
+                flush=True,
+            )
+            exc = TimeoutError(f"{provider} glossary request exceeded {timeout_seconds:g}s")
+        except Exception as exc:
+            print(
+                f"[IT TERMS] Dynamic glossary extraction error with {provider} "
+                f"after {time.monotonic() - started_at:.1f}s (attempt {attempt+1}): "
+                f"{type(exc).__name__}: {exc}",
+                flush=True,
+            )
+
+        if provider not in exclude_providers and provider != "unavailable":
+            exclude_providers.append(provider)
+        if attempt == max_retries - 1:
+            print(
+                f"[IT TERMS] Dynamic glossary skipped after {max_retries} failed attempts; "
+                "continuing with the local glossary.",
+                flush=True,
+            )
+            return {}
+        await asyncio.sleep(1)
 
 
 async def discover_it_terms(video_title: str, subtitles: List[Dict], topic: str) -> Dict[str, Any]:

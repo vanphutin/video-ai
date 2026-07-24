@@ -81,21 +81,30 @@ export const useJobStore = create<JobState>((set, get) => ({
   },
 
   updateProgress(progress) {
-    set((state) => ({
-      activeJobs: {
-        ...state.activeJobs,
-        [progress.job_id]: progress,
-      },
-      history: state.history.map((row) => row.id === progress.job_id
-        ? {
-            ...row,
-            status: progress.status,
-            progress: progress.percent,
-            message: progress.message,
-          }
-        : row,
-      ),
-    }))
+    set((state) => {
+      const existing = state.activeJobs[progress.job_id]
+      const logs = progress.logs && progress.logs.length > 0 ? progress.logs : (existing?.logs ?? [])
+      const updatedJob: JobProgress = {
+        ...existing,
+        ...progress,
+        logs,
+      }
+      return {
+        activeJobs: {
+          ...state.activeJobs,
+          [progress.job_id]: updatedJob,
+        },
+        history: state.history.map((row) => row.id === progress.job_id
+          ? {
+              ...row,
+              status: progress.status,
+              progress: progress.percent,
+              message: progress.message,
+            }
+          : row,
+        ),
+      }
+    })
   },
 
   async cancelJob(jobId) {

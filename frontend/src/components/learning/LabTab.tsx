@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import toast from 'react-hot-toast'
 import { useLearnStore } from '../../stores/learnStore'
 import { Spinner } from '../ui/Spinner'
+import { TerminalConsole } from '../ui/TerminalConsole'
 
 interface LabTabProps { jobId: string }
 
@@ -12,7 +13,6 @@ export function LabTab({ jobId }: LabTabProps) {
   const isLoading = loading[labKey]
 
   const [step, setStep] = useState(0)
-  const [answers, setAnswers] = useState<Record<number, string>>({})
   const [feedback, setFeedback] = useState<Record<number, { correct: boolean; text: string }>>({})
   const [hints, setHints] = useState<Record<number, string[]>>({})
   const [hintLevel, setHintLevel] = useState<Record<number, number>>({})
@@ -22,7 +22,6 @@ export function LabTab({ jobId }: LabTabProps) {
 
   useEffect(() => {
     setStep(0)
-    setAnswers({})
     setFeedback({})
     setHints({})
     setHintLevel({})
@@ -37,39 +36,7 @@ export function LabTab({ jobId }: LabTabProps) {
     }
   }, [jobId, lab, loading, generateLab, labKey])
 
-  async function handleEval(si: number) {
-    if (!labData) return
-    const current = labData.steps[si]
-    const userAnswer = answers[si] ?? ''
-    if (!userAnswer.trim()) {
-      toast.error('Enter an answer first')
-      return
-    }
 
-    const attemptCount = (attempts[si] ?? 0) + 1
-    setEvaluating(true)
-    try {
-      const result = await evaluateLab({
-        instruction: current.instruction,
-        expected_answer: current.expected_answer,
-        user_input: userAnswer,
-        alternative_approaches: current.alternative_approaches,
-        attempt_count: attemptCount,
-      })
-      setAttempts((prev) => ({ ...prev, [si]: attemptCount }))
-      setFeedback((prev) => ({
-        ...prev,
-        [si]: {
-          correct: result.correct ?? result.passed ?? false,
-          text: result.mentor_tip ? `${result.feedback}\n${result.mentor_tip}` : result.feedback,
-        },
-      }))
-    } catch {
-      toast.error('Lab evaluation failed')
-    } finally {
-      setEvaluating(false)
-    }
-  }
 
   async function handleHint(si: number) {
     if (!labData) return
@@ -111,17 +78,7 @@ export function LabTab({ jobId }: LabTabProps) {
   const labTitle = labData.title ?? labData.scenario_title ?? 'Scenario lab'
   const labScenario = labData.scenario ?? labData.scenario_description ?? ''
 
-  const textareaStyle = {
-    background: 'var(--bg-elevated)',
-    border: '1px solid var(--border)',
-    borderRadius: '0.5rem',
-    color: 'var(--text-primary)',
-    padding: '0.5rem 0.75rem',
-    fontSize: '0.875rem',
-    fontFamily: 'monospace',
-    width: '100%',
-    resize: 'vertical' as const,
-  }
+
 
   return (
     <div className="space-y-4">
@@ -140,44 +97,69 @@ export function LabTab({ jobId }: LabTabProps) {
       <div className="space-y-3 rounded-xl p-4" style={{ background: 'var(--bg-surface)', border: '1px solid var(--border)' }}>
         <p className="text-xs font-semibold uppercase tracking-wide" style={{ color: 'var(--text-muted)' }}>Step {step + 1}</p>
         {currentStep.title && <h4 className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>{currentStep.title}</h4>}
-        {currentStep.learning_objective && <p className="text-xs" style={{ color: 'var(--text-muted)' }}>{currentStep.learning_objective}</p>}
-        <p className="whitespace-pre-wrap text-sm" style={{ color: 'var(--text-primary)' }}>{currentStep.instruction}</p>
+        {currentStep.learning_objective && <p className="text-xs font-medium" style={{ color: 'var(--text-muted)' }}>{currentStep.learning_objective}</p>}
+        <p className="whitespace-pre-wrap text-sm leading-relaxed" style={{ color: 'var(--text-secondary)' }}>{currentStep.instruction}</p>
 
-        <textarea value={answers[step] ?? ''} rows={4} style={textareaStyle} onChange={(event) => setAnswers((prev) => ({ ...prev, [step]: event.target.value }))} disabled={!!currentFeedback} placeholder="Enter your answer..." />
+        <TerminalConsole
+          initialPrompt={currentStep.learning_objective || 'Execute step objectives...'}
+          placeholder="Enter command or answer..."
+          onSubmit={async (val) => {
+            const attemptCount = (attempts[step] ?? 0) + 1
+            setEvaluating(true)
+            try {
+              const result = await evaluateLab({
+                instruction: currentStep.instruction,
+                expected_answer: currentStep.expected_answer,
+                user_input: val,
+                alternative_approaches: currentStep.alternative_approaches,
+                attempt_count: attemptCount,
+              })
+              setAttempts((prev) => ({ ...prev, [step]: attemptCount }))
+              const isCorrect = result.correct ?? result.passed ?? false
+              const feedbackText = result.mentor_tip ? `${result.feedback}\n${result.mentor_tip}` : result.feedback
+              
+              setFeedback((prev) => ({
+                ...prev,
+                [step]: {
+                  correct: isCorrect,
+                  text: feedbackText,
+                },
+              }))
+              
+              return { correct: isCorrect, text: feedbackText }
+            } catch (err) {
+              toast.error('Lab evaluation failed')
+              throw err
+            } finally {
+              setEvaluating(false)
+            }
+          }}
+          disabled={evaluating}
+          feedback={currentFeedback}
+          hints={currentHints}
+          showHintButton={true}
+          onGetHint={() => handleHint(step)}
+          isGettingHint={fetchingHint}
+        />
 
-        {currentHints.map((hint, index) => (
-          <div key={index} className="rounded-lg px-3 py-2 text-xs" style={{ background: 'var(--yellow-subtle)', color: 'var(--yellow)', border: '1px solid var(--yellow)33' }}>
-            Hint {index + 1}: {hint}
-          </div>
-        ))}
-
-        {currentFeedback ? (
-          <div className="rounded-lg px-3 py-2 text-sm" style={{ background: currentFeedback.correct ? 'var(--green-subtle)' : 'var(--red-subtle)', color: currentFeedback.correct ? 'var(--green)' : 'var(--red)' }}>
-            <span>{currentFeedback.correct ? 'Correct' : 'Not quite'}</span>
-            <p className="mt-1 whitespace-pre-wrap">{currentFeedback.text}</p>
-          </div>
-        ) : null}
-
-        <div className="flex flex-wrap gap-2">
-          {!currentFeedback && (
-            <>
-              <button type="button" onClick={() => handleEval(step)} disabled={evaluating} className="rounded-lg px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50" style={{ background: 'var(--accent)' }}>
-                {evaluating ? 'Checking...' : 'Submit'}
+        {currentFeedback?.correct && (
+          <div className="flex justify-end pt-2">
+            {step < labData.steps.length - 1 ? (
+              <button
+                type="button"
+                onClick={() => setStep((value) => value + 1)}
+                className="rounded-lg px-4 py-2 text-xs font-bold text-white transition-all hover:brightness-110 active:scale-95"
+                style={{ background: 'var(--green)' }}
+              >
+                Next step
               </button>
-              <button type="button" onClick={() => handleHint(step)} disabled={fetchingHint} className="rounded-lg px-3 py-1.5 text-xs disabled:opacity-50" style={{ background: 'var(--bg-elevated)', color: 'var(--text-muted)', border: '1px solid var(--border)' }}>
-                {fetchingHint ? 'Getting hint...' : 'Hint'}
-              </button>
-            </>
-          )}
-          {currentFeedback?.correct && step < labData.steps.length - 1 && (
-            <button type="button" onClick={() => setStep((value) => value + 1)} className="rounded-lg px-3 py-1.5 text-xs font-semibold text-white" style={{ background: 'var(--green)' }}>
-              Next step
-            </button>
-          )}
-          {currentFeedback?.correct && step === labData.steps.length - 1 && (
-            <span className="text-sm font-semibold" style={{ color: 'var(--green)' }}>Lab complete</span>
-          )}
-        </div>
+            ) : (
+              <div className="flex items-center gap-2 rounded-lg bg-green-500/10 border border-green-500/20 px-3 py-1.5 text-xs font-bold text-green-400">
+                🎉 Lab complete! Well done.
+              </div>
+            )}
+          </div>
+        )}
       </div>
     </div>
   )

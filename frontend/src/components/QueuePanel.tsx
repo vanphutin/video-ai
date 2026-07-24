@@ -98,9 +98,10 @@ function QueueSettingsModal({ open, onClose }: { open: boolean; onClose: () => v
   const [audioOnly, setAudioOnly] = useState(settings.audioOnly)
   const [engine, setEngine] = useState<TTSEngine>(settings.ttsEngine)
   const [voice, setVoice] = useState<string | null>(settings.ttsVoice)
+  const [bgVolume, setBgVolume] = useState<number>(settings.bgVolume ?? 0.0)
 
   function handleSave() {
-    saveQueueSettings({ audioOnly, ttsEngine: engine, ttsVoice: voice })
+    saveQueueSettings({ audioOnly, ttsEngine: engine, ttsVoice: voice, bgVolume })
     onClose()
   }
 
@@ -118,6 +119,29 @@ function QueueSettingsModal({ open, onClose }: { open: boolean; onClose: () => v
           <span className="text-sm" style={{ color: 'var(--text-primary)' }}>Audio only by default</span>
         </label>
         <TTSVoiceSelector engine={engine} voice={voice} onEngineChange={setEngine} onVoiceChange={setVoice} />
+        {!audioOnly && (
+          <div className="space-y-1.5 pt-1">
+            <div className="flex justify-between items-center text-sm">
+              <span className="font-medium" style={{ color: 'var(--text-primary)' }}>Default background volume</span>
+              <span className="text-xs font-semibold px-2 py-0.5 rounded" style={{ background: 'var(--bg-elevated)', color: 'var(--accent)' }}>
+                {Math.round(bgVolume * 100)}%
+              </span>
+            </div>
+            <input
+              type="range"
+              min="0"
+              max="1"
+              step="0.05"
+              value={bgVolume}
+              onChange={(e) => setBgVolume(parseFloat(e.target.value))}
+              className="w-full h-1.5 rounded-lg appearance-none cursor-pointer bg-slider"
+              style={{
+                background: `linear-gradient(to right, var(--accent) 0%, var(--accent) ${bgVolume * 100}%, var(--bg-elevated) ${bgVolume * 100}%, var(--bg-elevated) 100%)`,
+                outline: 'none',
+              }}
+            />
+          </div>
+        )}
         <div className="flex justify-end gap-2">
           <button type="button" onClick={onClose} className="rounded-lg px-4 py-2 text-sm" style={{ background: 'var(--bg-elevated)', color: 'var(--text-secondary)', border: '1px solid var(--border)' }}>
             Cancel

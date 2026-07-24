@@ -17,6 +17,7 @@ class ProgressManager:
         self._subscribers: Dict[str, list] = {}  # job_id -> list of queues
         self._tasks: Dict[str, asyncio.Task] = {}  # job_id -> asyncio Task
         self._redirects: Dict[str, str] = {}  # duplicate_job_id -> active_job_id
+        self._logs: Dict[str, list] = {}  # job_id -> list of log strings
 
     def register_task(self, job_id: str, task: asyncio.Task):
         """Register an asyncio Task for a job to allow cancellation"""
@@ -50,11 +51,24 @@ class ProgressManager:
         if isinstance(status, JobStatus):
             status = status.value
 
+        from datetime import datetime
+        timestamp = datetime.now().strftime("%H:%M:%S")
+        log_entry = f"[{timestamp}] [{status.upper()}] {message}"
+
+        if job_id not in self._logs:
+            self._logs[job_id] = []
+        
+        if not self._logs[job_id] or self._logs[job_id][-1] != log_entry:
+            self._logs[job_id].append(log_entry)
+            if len(self._logs[job_id]) > 200:
+                self._logs[job_id] = self._logs[job_id][-200:]
+
         data = {
             "job_id": job_id,
             "percent": percent,
             "message": message,
-            "status": status
+            "status": status,
+            "logs": list(self._logs[job_id])
         }
 
         # Store latest status
@@ -88,11 +102,18 @@ class ProgressManager:
         # Also broadcast to redirected duplicate jobs
         for dup_id, target_id in list(self._redirects.items()):
             if target_id == job_id:
+                if dup_id not in self._logs:
+                    self._logs[dup_id] = []
+                dup_log_entry = f"[{timestamp}] [{status.upper()}] {message}"
+                if not self._logs[dup_id] or self._logs[dup_id][-1] != dup_log_entry:
+                    self._logs[dup_id].append(dup_log_entry)
+
                 dup_data = {
                     "job_id": dup_id,
                     "percent": percent,
                     "message": message,
-                    "status": status
+                    "status": status,
+                    "logs": list(self._logs[dup_id])
                 }
                 self._jobs[dup_id] = dup_data
                 

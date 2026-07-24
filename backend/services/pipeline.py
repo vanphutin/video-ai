@@ -102,6 +102,7 @@ class ProcessingPipeline(BaseService):
         force_tts_regenerate: bool = False,
         reuse_completed_result: bool = True,
         strict_tts_errors: bool = False,
+        bg_volume: float = 0.0,
     ):
         """
         Execute full processing pipeline.
@@ -439,6 +440,56 @@ class ProcessingPipeline(BaseService):
                     audio_path = str(job_dir / "audio.wav")
                     await asyncio.to_thread(build_smooth_audio, audio_segments, audio_path)
                     logger.info(f"Audio built for job {job_id}: {audio_path}")
+
+                    if bg_volume > 0.0 and video_path and Path(video_path).exists():
+                        try:
+                            logger.info(f"[PIPELINE] Mixing background audio from original video with volume {bg_volume}")
+                            await progress_manager.update(job_id, PROGRESS_BUILD_AUDIO + 1, "Đang trộn âm thanh gốc...")
+                            
+                            orig_audio_path = str(job_dir / "original_audio.wav")
+                            extract_cmd = [
+                                "-i", video_path,
+                                "-vn", "-acodec", "pcm_s16le", "-y", orig_audio_path
+                            ]
+                            
+                            # Extract original audio from video
+                            process = await asyncio.create_subprocess_exec(
+                                "ffmpeg", *extract_cmd,
+                                stdout=asyncio.subprocess.PIPE,
+                                stderr=asyncio.subprocess.PIPE
+                            )
+                            await process.communicate()
+                            
+                            if Path(orig_audio_path).exists():
+                                mixed_audio_path = str(job_dir / "mixed_audio.wav")
+                                bg_vol_clamped = max(0.0001, min(bg_volume, 1.0))
+                                mix_cmd = [
+                                    "-i", orig_audio_path,
+                                    "-i", audio_path,
+                                    "-filter_complex", f"[0:a]volume={bg_vol_clamped}[bg];[bg][1:a]amix=inputs=2:duration=first:dropout_transition=2[mixed]",
+                                    "-map", "[mixed]",
+                                    "-acodec", "pcm_s16le", "-y",
+                                    mixed_audio_path
+                                ]
+                                
+                                process = await asyncio.create_subprocess_exec(
+                                    "ffmpeg", *mix_cmd,
+                                    stdout=asyncio.subprocess.PIPE,
+                                    stderr=asyncio.subprocess.PIPE
+                                )
+                                await process.communicate()
+                                
+                                if Path(mixed_audio_path).exists():
+                                    if Path(audio_path).exists():
+                                        Path(audio_path).unlink()
+                                    import shutil
+                                    shutil.move(mixed_audio_path, audio_path)
+                                    logger.info(f"[PIPELINE] Audio mixed successfully using FFmpeg: {audio_path}")
+                                    
+                                if Path(orig_audio_path).exists():
+                                    Path(orig_audio_path).unlink()
+                        except Exception as mix_err:
+                            logger.error(f"[PIPELINE] Background audio mixing failed: {mix_err}", exc_info=True)
     
                     # Check cancellation
                     status_data = progress_manager.get_status(job_id)

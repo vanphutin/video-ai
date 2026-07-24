@@ -30,7 +30,8 @@ async def upload_files(
     srt: UploadFile = File(...),
     audio_only: bool = Form(False),
     tts_engine: str = Form("edge"),
-    tts_voice: Optional[str] = Form(None)
+    tts_voice: Optional[str] = Form(None),
+    bg_volume: float = Form(0.0)
 ):
     """
     Upload video and SRT files for processing.
@@ -38,6 +39,7 @@ async def upload_files(
     - **video**: Video file (optional in audio_only mode)
     - **srt**: SRT subtitle file (required)
     - **audio_only**: If True, only generate audio without merging video
+    - **bg_volume**: Volume ratio for background audio (0.0 to 1.0)
     """
     try:
         job_id = str(uuid.uuid4())
@@ -78,30 +80,16 @@ async def upload_files(
             mode="upload",
             tts_engine=tts_engine,
             tts_voice=tts_voice,
-            srt_hash=srt_hash
+            srt_hash=srt_hash,
+            bg_volume=bg_volume
         )
-        job_repository.save_metadata(job_id, metadata)
-        # Set job status to processing immediately to avoid JobNotFoundException on early cancel
-        await progress_manager.update(job_id, 0, "Đang khởi tạo...", status="processing")
+        # Save metadata with status pending
+        job_repository.save_metadata(job_id, metadata, status="pending")
+        # Set initial progress state to pending
+        await progress_manager.update(job_id, 0, "Đang chờ trong hàng đợi...", status="pending")
 
-        # Start asynchronous task and register it for cancellation support
-        task = asyncio.create_task(
-            ProcessingPipeline.process(
-                job_id=job_id,
-                video_path=str(video_path) if video_path else None,
-                srt_path=str(srt_path),
-                progress_manager=progress_manager,
-                tts_cache=tts_cache,
-                audio_only=audio_only,
-                tts_engine=tts_engine,
-                tts_voice=tts_voice
-            )
-        )
-
-        progress_manager.register_task(job_id, task)
-
-        logger.info(f"Job {job_id} queued for processing")
-        return ProcessResponse(job_id=job_id, status="processing")
+        logger.info(f"Job {job_id} queued for processing as pending")
+        return ProcessResponse(job_id=job_id, status="pending")
 
     except Exception as e:
         logger.error(f"Upload failed: {e}", exc_info=True)

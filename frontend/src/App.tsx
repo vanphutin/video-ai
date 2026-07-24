@@ -6,6 +6,7 @@ import { HistoryPage } from './pages/HistoryPage'
 import { LearnPage } from './pages/LearnPage'
 import { SettingsPage } from './pages/SettingsPage'
 import { CourseStudyPage } from './pages/CourseStudyPage'
+import { YouTubePage } from './pages/YouTubePage'
 import './App.css'
 
 function App() {
@@ -15,6 +16,7 @@ function App() {
         <Routes>
           <Route path="/" element={<HomePage />} />
           <Route path="/drive" element={<DrivePage />} />
+          <Route path="/youtube" element={<YouTubePage />} />
           <Route path="/history" element={<HistoryPage />} />
           <Route path="/course" element={<CourseStudyPage />} />
           <Route path="/course/:folderId" element={<CourseStudyPage />} />

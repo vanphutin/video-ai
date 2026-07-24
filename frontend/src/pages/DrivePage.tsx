@@ -38,6 +38,7 @@ export function DrivePage() {
   const [ttsVoice, setTtsVoice] = useState<string | null>(DEFAULT_TTS_VOICE);
   const [audioOnly, setAudioOnly] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [bgVolume, setBgVolume] = useState<number>(0.0);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [confirmMode, setConfirmMode] = useState<"start" | "queue">("start");
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -146,6 +147,7 @@ export function DrivePage() {
         audioOnly,
         ttsEngine,
         ttsVoice,
+        bgVolume,
       });
       toast.success("Added to queue");
       if (activeSubTab === "link") {
@@ -164,6 +166,7 @@ export function DrivePage() {
         audio_only: audioOnly,
         tts_engine: ttsEngine,
         tts_voice: ttsVoice,
+        bg_volume: bgVolume,
       });
       jobStore.startJob(jobId);
       jobStore.subscribeSSE(jobId);
@@ -291,6 +294,34 @@ export function DrivePage() {
 
           <TTSVoiceSelector engine={ttsEngine} voice={ttsVoice} onEngineChange={setTtsEngine} onVoiceChange={setTtsVoice} disabled={submitting} />
 
+          {!audioOnly && (
+            <div className="space-y-1.5 pt-1">
+              <div className="flex justify-between items-center text-sm">
+                <span className="font-medium" style={{ color: "var(--text-primary)" }}>Original audio / Background volume</span>
+                <span className="text-xs font-semibold px-2 py-0.5 rounded" style={{ background: "var(--bg-elevated)", color: "var(--accent)" }}>
+                  {Math.round(bgVolume * 100)}%
+                </span>
+              </div>
+              <input
+                type="range"
+                min="0"
+                max="1"
+                step="0.05"
+                value={bgVolume}
+                onChange={(e) => setBgVolume(parseFloat(e.target.value))}
+                disabled={submitting}
+                className="w-full h-1.5 rounded-lg appearance-none cursor-pointer bg-slider"
+                style={{
+                  background: `linear-gradient(to right, var(--accent) 0%, var(--accent) ${bgVolume * 100}%, var(--bg-elevated) ${bgVolume * 100}%, var(--bg-elevated) 100%)`,
+                  outline: "none",
+                }}
+              />
+              <p className="text-[11px]" style={{ color: "var(--text-muted)" }}>
+                {bgVolume === 0 ? "Mute original audio entirely (only keep the new voiceover)" : `Keep original audio at ${Math.round(bgVolume * 100)}% mixed with the voiceover.`}
+              </p>
+            </div>
+          )}
+
           {(selectedVideoId || selectedSrtId) && (
             <div className="space-y-1 rounded-lg px-3 py-2 font-mono text-xs" style={{ background: "var(--bg-elevated)", color: "var(--text-muted)" }}>
               <p>Video: {selectedVideoId ?? "-"}</p>
@@ -330,6 +361,7 @@ export function DrivePage() {
           { icon: "fas fa-video", label: "Video", value: activeSubTab === "link" ? (driveVideoUrl || "(Audio only)") : (selectedVideoId ?? "(Audio only)") },
           { icon: "fas fa-file-lines", label: "SRT subtitles", value: activeSubTab === "link" ? (driveSrtUrl || "-") : (selectedSrtId ?? "-") },
           { icon: "fas fa-sliders", label: "Mode", value: audioOnly ? "Audio only" : "Video + audio" },
+          { icon: "fas fa-volume-up", label: "Background volume", value: audioOnly ? "N/A" : (bgVolume === 0 ? "Muted" : `${Math.round(bgVolume * 100)}%`) },
           { icon: "fas fa-microphone", label: "TTS engine", value: getEngineLabel(ttsEngine), highlight: true },
           { icon: "fas fa-comment-dots", label: "Voice", value: getVoiceLabel(ttsVoice), highlight: true },
         ]}

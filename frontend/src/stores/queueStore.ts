@@ -63,9 +63,9 @@ function saveToStorage(queue: QueueItem[]) {
 function loadSettings(): QueueSettings {
   try {
     const raw = localStorage.getItem(SETTINGS_KEY)
-    return raw ? JSON.parse(raw) : { audioOnly: false, ttsEngine: DEFAULT_TTS_ENGINE, ttsVoice: DEFAULT_TTS_VOICE }
+    return raw ? JSON.parse(raw) : { audioOnly: false, ttsEngine: DEFAULT_TTS_ENGINE, ttsVoice: DEFAULT_TTS_VOICE, bgVolume: 0.0 }
   } catch {
-    return { audioOnly: false, ttsEngine: DEFAULT_TTS_ENGINE, ttsVoice: DEFAULT_TTS_VOICE }
+    return { audioOnly: false, ttsEngine: DEFAULT_TTS_ENGINE, ttsVoice: DEFAULT_TTS_VOICE, bgVolume: 0.0 }
   }
 }
 
@@ -121,6 +121,7 @@ export const useQueueStore = create<QueueState>((set, get) => ({
       ttsEngine: itemData.ttsEngine ?? settings.ttsEngine,
       ttsVoice: itemData.ttsVoice ?? settings.ttsVoice,
       audioOnly: itemData.audioOnly ?? settings.audioOnly,
+      bgVolume: itemData.bgVolume ?? settings.bgVolume ?? 0.0,
     }
 
     const queue = [...get().queue, newItem]
@@ -219,6 +220,7 @@ async function processNext(
         audio_only: next.audioOnly,
         tts_engine: next.ttsEngine as TTSEngine,
         tts_voice: next.ttsVoice,
+        bg_volume: next.bgVolume,
       })
       jobId = response.job_id
     } else {
@@ -229,6 +231,7 @@ async function processNext(
         audioOnly: next.audioOnly,
         ttsEngine: next.ttsEngine,
         ttsVoice: next.ttsVoice,
+        bgVolume: next.bgVolume,
       })
       jobId = response.job_id
     }

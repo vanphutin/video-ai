@@ -14,7 +14,7 @@ class JobRepository:
         self.temp_dir.mkdir(exist_ok=True)
 
 
-    def save_metadata(self, job_id: str, metadata: JobMetadata) -> None:
+    def save_metadata(self, job_id: str, metadata: JobMetadata, status: str = "processing", request_params: Optional[str] = None) -> None:
         """Save job metadata to SQLite database"""
         try:
             with get_db_connection() as conn:
@@ -23,8 +23,8 @@ class JobRepository:
                 cursor.execute("""
                     INSERT INTO jobs (
                         id, video_path, srt_path, video_filename, srt_filename,
-                        audio_only, mode, tts_engine, tts_voice, srt_hash, status, percent, message, updated_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'processing', 0, 'Đang khởi tạo...', CURRENT_TIMESTAMP)
+                        audio_only, mode, tts_engine, tts_voice, srt_hash, bg_volume, status, percent, message, request_params, updated_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 'Đang khởi tạo...', ?, CURRENT_TIMESTAMP)
                     ON CONFLICT(id) DO UPDATE SET
                         video_path=excluded.video_path,
                         srt_path=excluded.srt_path,
@@ -35,6 +35,9 @@ class JobRepository:
                         tts_engine=excluded.tts_engine,
                         tts_voice=excluded.tts_voice,
                         srt_hash=excluded.srt_hash,
+                        bg_volume=excluded.bg_volume,
+                        status=excluded.status,
+                        request_params=excluded.request_params,
                         updated_at=CURRENT_TIMESTAMP
                 """, (
                     metadata.job_id,
@@ -46,7 +49,10 @@ class JobRepository:
                     metadata.mode,
                     metadata.tts_engine,
                     metadata.tts_voice,
-                    metadata.srt_hash
+                    metadata.srt_hash,
+                    metadata.bg_volume,
+                    status,
+                    request_params
                 ))
                 conn.commit()
             logger.debug(f"Metadata saved to database for job {job_id}")
@@ -70,6 +76,10 @@ class JobRepository:
             if "srt_hash" in row.keys():
                 srt_hash_val = row["srt_hash"]
                 
+            bg_volume_val = 0.0
+            if "bg_volume" in row.keys() and row["bg_volume"] is not None:
+                bg_volume_val = float(row["bg_volume"])
+                
             return JobMetadata(
                 job_id=row["id"],
                 video_path=row["video_path"],
@@ -80,7 +90,8 @@ class JobRepository:
                 mode=row["mode"],
                 tts_engine=row["tts_engine"],
                 tts_voice=row["tts_voice"],
-                srt_hash=srt_hash_val
+                srt_hash=srt_hash_val,
+                bg_volume=bg_volume_val
             )
         except Exception as e:
             logger.error(f"Failed to load metadata from database for job {job_id}: {e}")
